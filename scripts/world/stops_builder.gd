@@ -4,17 +4,11 @@ extends RefCounted
 
 const VehicleFactory = preload("res://scripts/ai/vehicle_mesh_factory.gd")
 const MeshShapes = preload("res://scripts/core/mesh_shapes.gd")
+const ModelLib = preload("res://scripts/core/model_library.gd")
+const TexFactory = preload("res://scripts/core/texture_factory.gd")
 
 static func _mat(col: Color, rough: float = 0.72, metal: float = 0.05, emit: Color = Color.BLACK, energy: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = rough
-	m.metallic = metal
-	if energy > 0.0:
-		m.emission_enabled = true
-		m.emission = emit
-		m.emission_energy_multiplier = energy
-	return m
+	return TexFactory.get_solid(col, rough, metal, emit, energy)
 
 static func _mat_tex(path: String, uv_scale: Vector3 = Vector3.ONE, rough: float = 0.75) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -77,12 +71,12 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	root.name = "ShreeJiDhaba"
 	parent.add_child(root)
 
-	var mat_yard := MeshShapes.make_pbr_mat("pbr_dirt", Vector3(8, 16, 1), Color(0.56, 0.46, 0.34))
-	var mat_conc := MeshShapes.make_pbr_mat("pbr_concrete", Vector3(5, 10, 1), Color(0.68, 0.66, 0.62))
-	var mat_brick := _mat(Color(0.68, 0.28, 0.18), 0.88)
-	var mat_cream := _mat(Color(0.95, 0.88, 0.72), 0.78)
-	var mat_tin := _mat(Color(0.30, 0.42, 0.54), 0.50, 0.48)
-	var mat_wood := _mat(Color(0.42, 0.24, 0.12), 0.86)
+	var mat_yard := TexFactory.get_pbr("pbr_dirt", Vector3(8, 16, 1), 0.90, 0.0, Color(0.86, 0.76, 0.64), 1.25)
+	var mat_conc := TexFactory.get_pbr("pbr_tiles", Vector3(6, 14, 1), 0.85, 0.0, Color(0.92, 0.84, 0.76), 1.2)
+	var mat_brick := TexFactory.get_pbr("pbr_brick", Vector3(4, 2, 1), 0.90, 0.0, Color(0.94, 0.84, 0.78), 1.3)
+	var mat_cream := TexFactory.get_pbr("pbr_plaster", Vector3(5, 2, 1), 0.88, 0.0, Color(0.98, 0.91, 0.76), 1.2)
+	var mat_tin := TexFactory.get_pbr("pbr_metal_rust", Vector3(6, 12, 1), 0.65, 0.45, Color(0.76, 0.84, 0.92), 1.15)
+	var mat_wood := TexFactory.get_pbr("pbr_wood", Vector3(2, 2, 1), 0.86, 0.0, Color(0.88, 0.76, 0.64), 1.25)
 	var mat_rope := _mat_tex("res://assets/textures/charpai_rope.png", Vector3(2, 1, 1), 0.92)
 	var mat_bulb := _mat(Color(1.0, 0.90, 0.52), 0.2, 0.0, Color(1.0, 0.84, 0.36), 2.8)
 	var mat_ember := _mat(Color(1.0, 0.34, 0.04), 0.3, 0.0, Color(1.0, 0.32, 0.04), 3.2)
@@ -119,7 +113,7 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 
 	var steam := GPUParticles3D.new()
 	steam.name = "TandoorSteam"
-	steam.amount = 22
+	steam.amount = 36
 	steam.lifetime = 2.4
 	steam.position = Vector3(-39.6, 1.45, -253.5)
 	var spm := ParticleProcessMaterial.new()
@@ -140,17 +134,13 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	steam.draw_pass_1 = sqm
 	root.add_child(steam)
 
-	# Real CC0 Indian Tea Stall GLB at Chai ki Tapri corner!
+	# Real CC0 Indian Tea Stall GLB grounded via ModelLibrary!
 	if ResourceLoader.exists("res://assets/models/veh/tea_stall.glb"):
-		var ts_scene := load("res://assets/models/veh/tea_stall.glb") as PackedScene
-		var ts := ts_scene.instantiate() as Node3D
-		ts.scale = Vector3.ONE * 1.65
-		ts.position = Vector3(-31.8, 1.58, -238.5)
-		ts.rotation.y = PI * 0.5
-		root.add_child(ts)
+		var ts := ModelLib.spawn_prop(root, "res://assets/models/veh/tea_stall.glb", Vector3(-31.8, 0.14, -238.5), 3.1, Vector3(0, 90, 0), 0.0, true, true, true)
+		if ts != null:
+			ModelLib.add_box_collider(ts, Vector3(2.8, 2.2, 3.8), Vector3(0, 1.1, 0))
 	else:
 		_box(root, "ChaiCounter", Vector3(2.8, 1.08, 4.4), Vector3(-31.8, 0.64, -238.5), mat_wood, true)
-		_cyl(root, "ChaiKettle", 0.26, 0.34, Vector3(-31.4, 1.32, -238.2), _mat(Color(0.88, 0.68, 0.22), 0.28, 0.72), 10)
 	_box(root, "ChaiSignBack", Vector3(0.22, 1.6, 4.8), Vector3(-30.2, 3.65, -238.5), mat_wood)
 	MeshShapes.add_decal_quad(root, "ChaiSign", 4.6, 1.48, Vector3(-30.06, 3.65, -238.5), Vector3(1, 0, 0), "res://assets/textures/sign_chai_tapri.png")
 	var chai_light := OmniLight3D.new()
@@ -159,6 +149,19 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	chai_light.light_energy = 2.8
 	chai_light.omni_range = 14.0
 	root.add_child(chai_light)
+
+	# Real CC0 Poly Haven + Quaternius Dhaba Props (grounded flush, zero float, lightweight colliders!)
+	var tbl := ModelLib.spawn_prop(root, "res://assets/models/ph/wooden_table.glb", Vector3(-33.8, 0.14, -245.5), 0.78, Vector3(0, 90, 0), 0.0, false, true, true)
+	if tbl != null: ModelLib.add_box_collider(tbl, Vector3(1.4, 0.78, 0.9), Vector3(0, 0.39, 0))
+	ModelLib.spawn_prop(root, "res://assets/models/ph/plastic_chair.glb", Vector3(-32.5, 0.14, -245.5), 0.85, Vector3(0, -90, 0), 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/plastic_chair.glb", Vector3(-35.1, 0.14, -245.5), 0.85, Vector3(0, 90, 0), 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/barrel_stove.glb", Vector3(-39.4, 0.14, -264.0), 1.05, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/lantern.glb", Vector3(-39.8, 1.14, -258.5), 0.36, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/military_crate.glb", Vector3(-40.8, 0.14, -271.5), 0.62, Vector3(0, 12, 0), 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/barrel.glb", Vector3(-28.4, 0.02, -233.5), 0.92, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/props/propane_tank.glb", Vector3(-39.6, 0.14, -250.2), 0.68, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/props/pot.glb", Vector3(-39.8, 1.14, -255.2), 0.34, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/props/trashcan.glb", Vector3(-29.2, 0.14, -242.5), 0.82, Vector3.ZERO, 0.0, false)
 
 	for idx in range(6):
 		var cp: Vector3 = [
@@ -171,7 +174,7 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	_box(root, "WashroomBlock", Vector3(5.6, 3.2, 9.0), Vector3(-45.5, 1.6, -280.0), mat_brick, true)
 	_box(root, "WashroomRoof", Vector3(6.2, 0.25, 9.6), Vector3(-45.5, 3.3, -280.0), mat_cream)
 
-	# Already parked decorated truck & resting private deluxe bus
+	# Parked decorated truck & resting private deluxe bus (now facing properly!)
 	var parked_truck := VehicleFactory.create_vehicle_mesh("truck")
 	parked_truck.position = Vector3(-41.0, 0.02, -222.0)
 	parked_truck.rotation.y = 0.08
@@ -263,6 +266,12 @@ static func build_petrol_pump(parent: Node3D) -> Dictionary:
 
 	_box(root, "AirKiosk", Vector3(1.2, 2.0, 1.2), Vector3(-16.2, 1.0, -540.0), mat_blue, true)
 	_box(root, "AirCap", Vector3(1.3, 0.35, 1.3), Vector3(-16.2, 2.1, -540.0), mat_orange)
+
+	# Real CC0 Petrol Pump Props via ModelLibrary
+	ModelLib.spawn_prop(root, "res://assets/models/props/gas_can.glb", Vector3(-24.5, 0.24, -505.2), 0.52, Vector3(0, 22, 0), 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/barrel.glb", Vector3(-37.8, 0.04, -502.5), 0.94, Vector3.ZERO, 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/ph/power_box.glb", Vector3(-38.6, 0.04, -514.0), 1.65, Vector3(0, 90, 0), 0.0, false)
+	ModelLib.spawn_prop(root, "res://assets/models/props/trashcan.glb", Vector3(-23.2, 0.24, -512.0), 0.80, Vector3.ZERO, 0.0, false)
 
 	var mat_fuel := _mat(Color(0.22, 0.82, 1.0), 0.35, 0.0, Color(0.18, 0.78, 1.0), 0.95)
 	_box(root, "FuelBayF", Vector3(4.4, 0.04, 0.42), Vector3(-19.5, 0.05, -515.5), mat_fuel)

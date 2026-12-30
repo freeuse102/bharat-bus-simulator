@@ -39,17 +39,13 @@ func _build_showcase_world() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	# Concrete showroom road apron
+	# Poly Haven PBR concrete showroom road apron
 	var floor_mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(120, 0.2, 120)
 	floor_mi.mesh = bm
-	var fm := StandardMaterial3D.new()
-	if ResourceLoader.exists("res://assets/textures/concrete.png"):
-		fm.albedo_texture = load("res://assets/textures/concrete.png")
-	fm.uv1_scale = Vector3(18, 18, 1)
-	fm.roughness = 0.78
-	floor_mi.material_override = fm
+	var tf = preload("res://scripts/core/texture_factory.gd")
+	floor_mi.material_override = tf.get_pbr("pbr_concrete", Vector3(18, 18, 1), 0.80, 0.0, Color(0.84, 0.82, 0.78), 1.2)
 	floor_mi.position = Vector3(0, -0.1, 0)
 	add_child(floor_mi)
 
@@ -187,19 +183,20 @@ func _select_bus(bus_type: String) -> void:
 	# Rebuild live preview mesh with rotating wheel dummies
 	for c in _bus_holder.get_children():
 		c.queue_free()
-	BusBuilder.build_bus_visuals(_bus_holder, bus_type, false)
+	var built := BusBuilder.build_bus_visuals(_bus_holder, bus_type, false)
 	var sp := BusSpecs.get_specs(bus_type)
-	var r: float = sp["wheel_radius"]
-	for wp in [
-		Vector3(-sp["wheel_track_half"], r, sp["front_axle_z"]),
-		Vector3(sp["wheel_track_half"], r, sp["front_axle_z"]),
-		Vector3(-sp["wheel_track_half"], r, sp["rear_axle_z"]),
-		Vector3(sp["wheel_track_half"], r, sp["rear_axle_z"]),
-	]:
-		var dummy := VehicleWheel3D.new()
-		dummy.position = wp
-		BusBuilder.add_wheel_mesh(dummy, r, 0.34)
-		_bus_holder.add_child(dummy)
+	if not bool(built.get("has_glb_exterior", false)):
+		var r: float = sp["wheel_radius"]
+		for wp in [
+			Vector3(-sp["wheel_track_half"], r, sp["front_axle_z"]),
+			Vector3(sp["wheel_track_half"], r, sp["front_axle_z"]),
+			Vector3(-sp["wheel_track_half"], r, sp["rear_axle_z"]),
+			Vector3(sp["wheel_track_half"], r, sp["rear_axle_z"]),
+		]:
+			var dummy := VehicleWheel3D.new()
+			dummy.position = wp
+			BusBuilder.add_wheel_mesh(dummy, r, 0.34)
+			_bus_holder.add_child(dummy)
 
 	_lbl_spec.text = "%s\nTop Speed: %d km/h\nWeight: %.1f Tons\nDoor: Left Pneumatic" % [
 		sp["name"], int(sp["max_speed_kmh"]), float(sp["mass"]) / 1000.0

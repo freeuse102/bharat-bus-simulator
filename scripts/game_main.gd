@@ -8,6 +8,7 @@ const PassengerManager = preload("res://scripts/ai/passenger_manager.gd")
 const HudScript = preload("res://scripts/ui/hud.gd")
 const TripSummaryScript = preload("res://scripts/ui/trip_summary.gd")
 const AtmosphereScript = preload("res://scripts/core/atmosphere_manager.gd")
+const CutsceneScript = preload("res://scripts/cutscenes/cutscene_director.gd")
 
 var bus
 var traffic_mgr: Node3D
@@ -16,11 +17,13 @@ var hud: CanvasLayer
 var world_info: Dictionary = {}
 var toll_barrier: Node3D
 var atmosphere
+var cutscene: CutsceneDirector
 
 var _refueling: bool = false
 var _fuel_accum_cost: float = 0.0
 var _barrier_angle: float = 0.0
 var _guide_timer: float = 0.0
+var _summary_shown: bool = false
 
 func _ready() -> void:
 	if GameState.passengers_total_carried == 0 and GameState.trip_time_sec == 0.0:
@@ -65,8 +68,26 @@ func _ready() -> void:
 	hud.context_action_pressed.connect(_on_context_action)
 	hud.menu_requested.connect(_go_menu)
 
+	# Mobile-friendly screen_fx shader + cinema letterbox cutscene director
+	cutscene = CutsceneScript.new()
+	cutscene.name = "CutsceneDirector"
+	add_child(cutscene)
+	bus.collision_occurred.connect(func(intensity: float):
+		if cutscene != null:
+			cutscene.trigger_edge_pulse(intensity)
+	)
+	if DisplayServer.get_name() != "headless":
+		call_deferred("_start_intro_cutscene")
+
 	GameState.trip_completed.connect(_on_trip_completed)
 	GameState.show_toast("Swagat hai! DOOR kholo sawari chadhane ke liye.", Color(1.0, 0.90, 0.36))
+
+func _start_intro_cutscene() -> void:
+	if cutscene != null and bus != null and hud != null:
+		hud.visible = false
+		await cutscene.play_intro_departure(bus)
+		if is_instance_valid(hud):
+			hud.visible = true
 
 func _physics_process(delta: float) -> void:
 	if bus == null:
@@ -74,6 +95,8 @@ func _physics_process(delta: float) -> void:
 	var ppos: Vector3 = bus.global_position
 	if atmosphere != null:
 		atmosphere.update_follow_target(ppos)
+	if cutscene != null:
+		cutscene.set_speed_vignette(clampf((float(bus.speed_kmh) - 65.0) / 50.0, 0.0, 1.0))
 
 	if toll_barrier != null:
 		var near_toll: bool = absf(ppos.z - GameState.ROUTE_TOLL_Z) < 22.0 and ppos.x < 2.0 and ppos.x > -15.0
@@ -161,6 +184,15 @@ func _on_context_action(action_id: String) -> void:
 		bus.blast_horn()
 
 func _on_trip_completed(summary: Dictionary) -> void:
+	if _summary_shown:
+		return
+	_summary_shown = true
+	if cutscene != null and bus != null and DisplayServer.get_name() != "headless":
+		if hud != null:
+			hud.visible = false
+		await cutscene.play_arrival_celebration(bus)
+		if is_instance_valid(hud):
+			hud.visible = true
 	var sum_ui := TripSummaryScript.new()
 	add_child(sum_ui)
 	sum_ui.show_summary(summary)

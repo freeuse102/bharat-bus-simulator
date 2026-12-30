@@ -38,7 +38,7 @@ func setup(we: WorldEnvironment, dir_sun: DirectionalLight3D, road_shader_mats: 
 func _build_rain_system() -> void:
 	rain_particles = GPUParticles3D.new()
 	rain_particles.name = "RainStreaks"
-	rain_particles.amount = 360
+	rain_particles.amount = 180
 	rain_particles.lifetime = 0.85
 	rain_particles.preprocess = 0.5
 	rain_particles.visibility_aabb = AABB(Vector3(-25, -20, -30), Vector3(50, 35, 60))
@@ -154,4 +154,5 @@ func apply_mode(idx: int) -> void:
 	if rain_particles != null:
 		rain_particles.emitting = (current_mode == 2)
 		rain_particles.visible = (current_mode == 2)
+	AudioManager.set_rain_active(current_mode == 2)
 	mode_changed.emit(current_mode, MODE_NAMES[current_mode])

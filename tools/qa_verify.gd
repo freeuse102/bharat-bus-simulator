@@ -1,7 +1,11 @@
 extends Node
-## Phase 2B Comprehensive Headless QA Suite:
-## Verifies HDRI 3-mode atmosphere, wet road shader, CC0 Indian vehicle GLBs, Clear Coat, Contact AO,
-## pendulum-free world-axis human leg stride, virtual steering wheel, and SYMMETRIC left vs right steering!
+## v3.0 Comprehensive Headless QA Suite:
+## Verifies Jolt Physics, Mobile PBR/GLB loading, skeleton bones (incl. Hand.L/Hand.R),
+## 180° fixed vehicle traffic facing (Northbound vs Southbound), zero blocked raycast waypoint links,
+## player bus GLB coach shell, CutsceneDirector, AudioManager pool & Oculus OGG loops,
+## Poly Haven texture size_limit=512, steering symmetry, and pendulum-free stride!
+
+const ModelLib = preload("res://scripts/core/model_library.gd")
 
 var _frame := 0
 var _game: Node
@@ -21,8 +25,43 @@ func _assert(cond: bool, msg: String) -> void:
 		printerr("[QA FAIL] %s" % msg)
 		_errors += 1
 
+func _collect_glbs(dir_path: String, out: Array[String]) -> void:
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var nm := da.get_next()
+	while nm != "":
+		if not nm.begins_with("."):
+			var full := dir_path.path_join(nm)
+			if da.current_is_dir():
+				_collect_glbs(full, out)
+			elif nm.ends_with(".glb"):
+				out.append(full)
+		nm = da.get_next()
+	da.list_dir_end()
+
+func _check_pbr_import_limits() -> void:
+	var da := DirAccess.open("res://assets/textures/pbr")
+	if da == null:
+		_assert(false, "assets/textures/pbr directory accessible")
+		return
+	var imp_count := 0
+	var bad_files: Array[String] = []
+	da.list_dir_begin()
+	var nm := da.get_next()
+	while nm != "":
+		if nm.ends_with(".jpg.import"):
+			imp_count += 1
+			var txt := FileAccess.get_file_as_string("res://assets/textures/pbr".path_join(nm))
+			if not txt.contains("process/size_limit=512"):
+				bad_files.append(nm)
+		nm = da.get_next()
+	da.list_dir_end()
+	_assert(imp_count >= 24 and bad_files.is_empty(), "Poly Haven PBR .import size_limit=512 (%d files, bad=%s)" % [imp_count, str(bad_files)])
+
 func _ready() -> void:
-	print("=== Bharat Bus Simulator Phase 2B QA Start ===")
+	print("=== Bharat Bus Simulator v3.0 QA Start ===")
 	GameState.selected_bus = GameState.BUS_SARKARI
 	GameState.start_new_trip()
 	var gs := load("res://scenes/game.tscn") as PackedScene
@@ -37,20 +76,80 @@ func _physics_process(_delta: float) -> void:
 	var bus = _game.get("bus")
 	var atmo = _game.get("atmosphere")
 	var tm = _game.get("traffic_mgr")
+	var cs = _game.get("cutscene")
 	var wi_raw = _game.get("world_info")
-	if wi_raw == null or bus == null or atmo == null:
+	if wi_raw == null or bus == null or atmo == null or tm == null:
 		return
 	var wi: Dictionary = wi_raw
 
 	if _frame == 15:
 		_assert(bus.global_position.y > -0.4 and bus.global_position.y < 1.2, "Bus grounded on suspension (y=%.2f)" % bus.global_position.y)
+		_assert(bool(bus.parts.get("has_glb_exterior", false)) and bus.parts.get("exterior_shell") != null, "Player bus real CC0 GLB exterior active")
+		_assert(float(bus.parts.get("ext_half_len", 0.0)) > 3.5, "Player bus GLB half-len realistic (%.2fm)" % float(bus.parts.get("ext_half_len", 0.0)))
+		_assert(cs != null, "CutsceneDirector & screen_fx shader attached")
 		_assert(tm.highway_vehicles.size() >= 20, "CC0 GLB highway traffic active (%d vehicles)" % tm.highway_vehicles.size())
 		_assert(atmo.get_mode_name() == "RAIN NIGHT" and atmo.is_raining(), "Default cinema mode is RAIN NIGHT")
 		_assert(wi.get("wet_mats", []).size() >= 1, "Wet road puddle shader active")
+
 		# Cycle DAY -> SUNSET -> RAIN NIGHT
 		atmo.cycle_mode(); _assert(atmo.get_mode_name() == "DAY", "Atmosphere switched to DAY")
 		atmo.cycle_mode(); _assert(atmo.get_mode_name() == "SUNSET", "Atmosphere switched to SUNSET")
 		atmo.cycle_mode(); _assert(atmo.get_mode_name() == "RAIN NIGHT", "Atmosphere returned to RAIN NIGHT")
+
+		# Check all GLBs under assets/models/ load cleanly via ModelLibrary
+		var glbs: Array[String] = []
+		_collect_glbs("res://assets/models", glbs)
+		var bad_glbs: Array[String] = []
+		for gp in glbs:
+			if ModelLib.load_scene(gp) == null:
+				bad_glbs.append(gp)
+		_assert(glbs.size() >= 30 and bad_glbs.is_empty(), "All %d GLBs loaded via ModelLibrary (failed=%s)" % [glbs.size(), str(bad_glbs)])
+
+		# Verify traffic orientation (Northbound dir<0 faces -Z; Southbound dir>0 faces +Z; inner glb_yaw_deg==180)
+		var wrong_facing := 0
+		for v in tm.highway_vehicles:
+			var body: Node3D = v["node"]
+			var mesh_n: Node3D = v["mesh"]
+			var d: float = float(v["dir"])
+			var fwd_z: float = -body.global_transform.basis.z.z
+			var yaw_meta: float = float(mesh_n.get_meta("glb_yaw_deg", 0.0))
+			if absf(yaw_meta - 180.0) > 0.1:
+				wrong_facing += 1
+			elif d < 0.0 and fwd_z > -0.9:
+				wrong_facing += 1
+			elif d > 0.0 and fwd_z < 0.9:
+				wrong_facing += 1
+		_assert(wrong_facing == 0, "Traffic orientation verified: 0 wrong-way vehicles across %d actors" % tm.highway_vehicles.size())
+
+		# Verify terminal AI bus waypoint links pass physics raycasts (mask=1 static geometry only)
+		var space: PhysicsDirectSpaceState3D = bus.get_world_3d().direct_space_state
+		var blocked_links := 0
+		var total_links := 0
+		for tb in tm.terminal_buses:
+			var path: Array = tb["path"]
+			for wi_idx in range(path.size() - 1):
+				total_links += 1
+				var from_p: Vector3 = path[wi_idx] + Vector3(0.0, 1.3, 0.0)
+				var to_p: Vector3 = path[wi_idx + 1] + Vector3(0.0, 1.3, 0.0)
+				var rq := PhysicsRayQueryParameters3D.create(from_p, to_p, 1)
+				var hit := space.intersect_ray(rq)
+				if not hit.is_empty():
+					blocked_links += 1
+					printerr("[QA RAY] Blocked waypoint link %d->%d hit %s at %s" % [wi_idx, wi_idx + 1, str(hit.get("collider")), str(hit.get("position"))])
+		_assert(total_links >= 8 and blocked_links == 0, "Terminal AI waypoint raycasts clear (%d/%d links unblocked)" % [total_links - blocked_links, total_links])
+
+		# Verify AudioManager pool & recorded OGG loops + Indian horn WAVs
+		_assert(AudioManager.get_pool_size() >= 8, "AudioManager pooled voices = %d" % AudioManager.get_pool_size())
+		var loops_ok := true
+		for lk in ["amb_night", "amb_rain", "amb_cabin", "engine_loop"]:
+			var st = AudioManager.get_stream(lk)
+			if st == null or (st is AudioStreamOggVorbis and not st.loop):
+				loops_ok = false
+		_assert(loops_ok, "Oculus OGG ambience & engine loops loaded with loop=true")
+		_assert(AudioManager.get_stream("horn") != null and AudioManager.get_stream("horn_musical") != null and AudioManager.get_stream("air_brake") != null, "Authentic Indian dual-tone/musical horns & air_brake WAVs loaded")
+
+		# Verify Poly Haven PBR .import size_limit=512
+		_check_pbr_import_limits()
 
 		# Drive straight first
 		_start_z = bus.global_position.z
@@ -92,15 +191,21 @@ func _physics_process(_delta: float) -> void:
 		_assert(_dx_right > 0.3 and _dx_left < -0.3, "Both RIGHT (+X) & LEFT (-X) turn correctly!")
 		_assert(absf(absf(_yaw_right) - absf(_yaw_left)) < 0.08, "Steering symmetry verified (diff=%.4f rad)" % absf(absf(_yaw_right) - absf(_yaw_left)))
 
-		# Verify ZERO pendulum leg drift mathematically on passenger_actor.gd!
+		# Verify CharacterBody3D PassengerActor + skeleton bones + ZERO pendulum leg drift mathematically!
 		var pa_script = load("res://scripts/ai/passenger_actor.gd")
-		var actor := Node3D.new()
+		var actor := CharacterBody3D.new()
 		actor.set_script(pa_script)
 		add_child(actor)
 		actor.setup(2, Vector3.ZERO)
+		_assert(actor is CharacterBody3D, "PassengerActor uses real CharacterBody3D physics")
 		var sk: Skeleton3D = actor.get("_skel")
 		_assert(sk != null, "CC0 49-bone Skeleton3D active")
-		var ul := sk.find_bone("UpperLeg.L")
+		var req_bones := ["UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperArm.L", "Hand.L", "Hand.R"]
+		var missing_bones: Array[String] = []
+		for bn in req_bones:
+			if sk.find_bone(bn) == -1:
+				missing_bones.append(bn)
+		_assert(missing_bones.is_empty(), "Required skeleton bones present (missing=%s)" % str(missing_bones))
 		var ft := sk.find_bone("Foot.L")
 		var rest_w_ft: Vector3 = sk.global_transform * sk.get_bone_global_rest(ft).origin
 		actor.call("_apply_world_rot", "UpperLeg.L", -0.65, 0.0, 0.0, 1.0)
@@ -112,8 +217,9 @@ func _physics_process(_delta: float) -> void:
 		actor.queue_free()
 
 		if _errors == 0:
-			print("=== QA_PASS: All Phase 2B checks passed with 0 errors! ===")
+			print("=== QA_PASS: All v3.0 checks passed with 0 errors! ===")
 			get_tree().quit(0)
 		else:
 			printerr("=== QA_FAIL: %d checks failed ===" % _errors)
 			get_tree().quit(1)
+

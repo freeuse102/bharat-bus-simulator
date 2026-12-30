@@ -6,6 +6,7 @@ signal door_state_changed(is_open: bool)
 signal horn_blasted()
 signal dipper_flashed()
 signal camera_changed(mode_name: String)
+signal collision_occurred(intensity: float)
 
 const BusSpecs = preload("res://scripts/bus/bus_specs.gd")
 const BusBuilder = preload("res://scripts/bus/bus_builder.gd")
@@ -109,6 +110,7 @@ func setup(selected_type: String) -> void:
 		_wheels.append(w)
 
 	parts = BusBuilder.build_bus_visuals(self, bus_type, true)
+	_sync_shell_visibility()
 	_build_beam_cones_and_particles()
 	_apply_headlights()
 
@@ -124,8 +126,8 @@ func setup(selected_type: String) -> void:
 	AudioManager.start_engine(bus_type)
 
 func _build_beam_cones_and_particles() -> void:
-	var half_W := float(specs["width"]) * 0.5
-	var half_L := float(specs["length"]) * 0.5
+	var half_W := float(parts.get("ext_half_wid", float(specs["width"]) * 0.5))
+	var half_L := float(parts.get("ext_half_len", float(specs["length"]) * 0.5))
 	var floor_y := float(specs["chassis_bottom_y"]) + 0.14
 
 	# Volumetric-style additive glowing headlight beam cones (visible in night/rain mist!)
@@ -137,7 +139,7 @@ func _build_beam_cones_and_particles() -> void:
 	cone_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	for sx in [-half_W + 0.38, half_W - 0.38]:
+	for sx in [-half_W + 0.36, half_W - 0.36]:
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.22
@@ -146,7 +148,7 @@ func _build_beam_cones_and_particles() -> void:
 		cm.radial_segments = 16
 		cone.mesh = cm
 		cone.material_override = cone_mat
-		cone.position = Vector3(sx, floor_y + 0.12, -half_L - 8.85)
+		cone.position = Vector3(sx, floor_y + 0.06, -half_L - 8.75)
 		cone.rotation.x = PI * 0.5 - 0.07
 		add_child(cone)
 		_beam_cones.append(cone)
@@ -171,7 +173,7 @@ func _build_beam_cones_and_particles() -> void:
 		var sp := GPUParticles3D.new()
 		sp.amount = 36
 		sp.lifetime = 0.55
-		sp.position = Vector3(sx, 0.22, float(specs["rear_axle_z"]) + 0.55)
+		sp.position = Vector3(sx, 0.22, minf(float(specs["rear_axle_z"]) + 0.55, half_L - 0.6))
 		sp.process_material = spray_mat
 		sp.draw_pass_1 = sp_q
 		sp.emitting = false
@@ -182,7 +184,7 @@ func _build_beam_cones_and_particles() -> void:
 	_exhaust_puffs = GPUParticles3D.new()
 	_exhaust_puffs.amount = 18
 	_exhaust_puffs.lifetime = 1.1
-	_exhaust_puffs.position = Vector3(-half_W + 0.45, 0.52, half_L + 0.35)
+	_exhaust_puffs.position = Vector3(-half_W + 0.45, 0.52, half_L + 0.25)
 	var ex_pm := ParticleProcessMaterial.new()
 	ex_pm.direction = Vector3(0.0, 0.35, 1.0)
 	ex_pm.spread = 18.0
@@ -392,7 +394,8 @@ func _update_camera(delta: float) -> void:
 		target_look = global_position + (-basis_bus.z * 6.5)
 		cam.fov = lerpf(cam.fov, 62.0, clampf(delta * 6.0, 0.0, 1.0))
 	else:
-		target_pos = global_transform * Vector3(0.0, 1.25, -specs["length"] * 0.5 - 0.15)
+		var bumper_hl := float(parts.get("ext_half_len", float(specs["length"]) * 0.5))
+		target_pos = global_transform * Vector3(0.0, 1.25, -bumper_hl - 0.15)
 		target_look = target_pos + (-basis_bus.z * 25.0)
 		cam.fov = lerpf(cam.fov, 72.0 + clampf(speed_kmh / 100.0, 0.0, 1.0) * 8.0, clampf(delta * 6.0, 0.0, 1.0))
 
@@ -408,10 +411,31 @@ func add_camera_look(dx: float, dy: float) -> void:
 	look_yaw -= dx * 0.0052
 	look_pitch = clampf(look_pitch - dy * 0.0042, -0.75, 0.65)
 
+func _sync_shell_visibility() -> void:
+	var has_glb: bool = bool(parts.get("has_glb_exterior", false))
+	var ext_shell: Node3D = parts.get("exterior_shell")
+	var cab_shell: Node3D = parts.get("cabin_shell")
+	var in_cabin := (cam_mode == CamMode.CABIN_360)
+	if has_glb:
+		if ext_shell != null:
+			ext_shell.visible = not in_cabin
+		if cab_shell != null:
+			cab_shell.visible = in_cabin
+		for w in _wheels:
+			w.visible = false
+	else:
+		if cab_shell != null:
+			cab_shell.visible = true
+	var seats_holder: Node3D = parts.get("seats_holder")
+	if seats_holder != null:
+		seats_holder.visible = in_cabin or door_open
+	AudioManager.set_cabin_muffle(in_cabin)
+
 func cycle_camera() -> void:
 	cam_mode = (cam_mode + 1) % 4
 	look_yaw = 0.0
 	look_pitch = -0.04 if cam_mode == CamMode.CABIN_360 else -0.06
+	_sync_shell_visibility()
 	camera_changed.emit(CAM_NAMES[cam_mode])
 
 func get_camera_mode_name() -> String:
@@ -422,6 +446,7 @@ func toggle_door() -> bool:
 		GameState.show_toast("Bus roko pehle! (Stop <10 km/h to open door)", Color(1.0, 0.72, 0.30))
 		return door_open
 	door_open = not door_open
+	_sync_shell_visibility()
 	AudioManager.play_sfx("door", 1.0 if door_open else 0.88)
 	door_state_changed.emit(door_open)
 	return door_open
@@ -506,5 +531,7 @@ func _on_body_entered(body: Node) -> void:
 	if _collision_cd <= 0.0 and speed_kmh > 14.0 and not body.is_in_group("ground"):
 		_collision_cd = 1.6
 		GameState.collisions += 1
-		AudioManager.play_sfx("air_brake", 0.7)
+		var heavy := speed_kmh > 28.0
+		AudioManager.play_impact(heavy)
+		collision_occurred.emit(clampf(speed_kmh / 60.0, 0.35, 1.0))
 		GameState.show_toast("Dhyan se chalao! Takkar (-Smooth Bonus)", Color(1.0, 0.45, 0.35))

@@ -99,26 +99,14 @@ static func add_decal_quad(parent: Node3D, nm: String, w: float, h: float, pos: 
 	parent.add_child(mi)
 	return mi
 
+const _TexFactory = preload("res://scripts/core/texture_factory.gd")
+
 static func make_pbr_mat(prefix: String, uv_scale: Vector3 = Vector3.ONE, fallback_col: Color = Color(0.5, 0.5, 0.5), tint: Color = Color.WHITE) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	var diff_p := "res://assets/textures/pbr/%s_diff.jpg" % prefix
-	var nor_p := "res://assets/textures/pbr/%s_nor.jpg" % prefix
-	var rough_p := "res://assets/textures/pbr/%s_rough.jpg" % prefix
-	if ResourceLoader.exists(diff_p):
-		m.albedo_texture = load(diff_p)
-		m.albedo_color = tint
-	else:
-		m.albedo_color = fallback_col
-	if ResourceLoader.exists(nor_p):
-		m.normal_enabled = true
-		m.normal_texture = load(nor_p)
-		m.normal_scale = 1.05
-	if ResourceLoader.exists(rough_p):
-		m.roughness_texture = load(rough_p)
-		m.roughness = 1.0
-	else:
-		m.roughness = 0.86
-	m.uv1_scale = uv_scale
+	var m := _TexFactory.get_pbr(prefix, uv_scale, 0.86, 0.0, tint, 1.2)
+	if m.albedo_texture == null:
+		var fb := m.duplicate() as StandardMaterial3D
+		fb.albedo_color = fallback_col
+		return fb
 	return m
 
 static func apply_clearcoat(m: StandardMaterial3D, strength: float = 0.92, rough: float = 0.08) -> StandardMaterial3D:

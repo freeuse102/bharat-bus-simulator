@@ -150,6 +150,7 @@ func _begin_stair_climb_into_bus(a, reason: String) -> void:
 		return
 
 	# Reparent smoothly from world space into bus interior space preserving exact position!
+	a.set_physics_enabled(false)
 	var world_xf: Transform3D = a.global_transform
 	if a.get_parent() != null:
 		a.get_parent().remove_child(a)
@@ -302,6 +303,7 @@ func _process(delta: float) -> void:
 					seats_holder.remove_child(a)
 					add_child(a)
 					a.global_transform = wxf
+				a.set_physics_enabled(true)
 				var k: String = str(ex["kind"])
 				var end_st := PassengerActor.State.CHAI if k == "chai" else (PassengerActor.State.SIT if k == "sit" else PassengerActor.State.IDLE)
 				a.walk_path([ex["dest"]], 1.95, end_st, true, -PI * 0.5, PassengerActor.State.WALK)
