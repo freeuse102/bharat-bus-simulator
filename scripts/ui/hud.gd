@@ -135,17 +135,17 @@ func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
 	var util_row := HBoxContainer.new()
 	util_row.anchor_left = 1.0
 	util_row.anchor_right = 1.0
-	util_row.offset_left = -212
+	util_row.offset_left = -168
 	util_row.offset_right = -14
-	util_row.offset_top = 14
-	util_row.offset_bottom = 62
+	util_row.offset_top = 12
+	util_row.offset_bottom = 52
 	util_row.add_theme_constant_override("separation", 8)
 	root.add_child(util_row)
 
 	var btn_mute := Button.new()
 	btn_mute.text = "SFX"
-	btn_mute.custom_minimum_size = Vector2(58, 44)
-	_style_btn(btn_mute, Color(0.10, 0.14, 0.22, 0.85), Color(0.55, 0.72, 0.90), 14)
+	btn_mute.custom_minimum_size = Vector2(58, 38)
+	_style_btn(btn_mute, Color(0.10, 0.14, 0.22, 0.85), Color(0.55, 0.72, 0.90), 13)
 	btn_mute.pressed.connect(func():
 		AudioManager.set_muted(not AudioManager.is_muted())
 		btn_mute.text = "MUTE" if AudioManager.is_muted() else "SFX"
@@ -154,25 +154,25 @@ func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
 
 	var btn_menu := Button.new()
 	btn_menu.text = "MENU"
-	btn_menu.custom_minimum_size = Vector2(78, 44)
-	_style_btn(btn_menu, Color(0.18, 0.12, 0.14, 0.85), Color(0.95, 0.48, 0.36), 14)
+	btn_menu.custom_minimum_size = Vector2(78, 38)
+	_style_btn(btn_menu, Color(0.18, 0.12, 0.14, 0.85), Color(0.95, 0.48, 0.36), 13)
 	btn_menu.pressed.connect(func(): menu_requested.emit())
 	util_row.add_child(btn_menu)
 
-	# --- RIGHT-EDGE ACTION CONTROLS: CAM, DOOR, LIGHTS, HORN ---
+	# --- RIGHT-EDGE ACTION CONTROLS: CAM, DOOR, LIGHTS/DIPPER, HORN/MUSICAL ---
 	var act_col := VBoxContainer.new()
 	act_col.anchor_left = 1.0
 	act_col.anchor_right = 1.0
-	act_col.offset_left = -126
+	act_col.offset_left = -132
 	act_col.offset_right = -14
-	act_col.offset_top = 82
-	act_col.offset_bottom = 350
-	act_col.add_theme_constant_override("separation", 10)
+	act_col.offset_top = 68
+	act_col.offset_bottom = 358
+	act_col.add_theme_constant_override("separation", 8)
 	root.add_child(act_col)
 
 	_btn_cam = Button.new()
 	_btn_cam.text = "CAM\nCHASE"
-	_btn_cam.custom_minimum_size = Vector2(106, 54)
+	_btn_cam.custom_minimum_size = Vector2(114, 52)
 	_style_btn(_btn_cam, Color(0.08, 0.18, 0.30, 0.88), Color(0.32, 0.76, 0.98), 13)
 	_btn_cam.pressed.connect(func():
 		bus.cycle_camera()
@@ -182,27 +182,49 @@ func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
 
 	_btn_door = Button.new()
 	_btn_door.text = "DOOR\nCLOSED"
-	_btn_door.custom_minimum_size = Vector2(106, 54)
+	_btn_door.custom_minimum_size = Vector2(114, 52)
 	_style_btn(_btn_door, Color(0.24, 0.16, 0.08, 0.88), Color(0.96, 0.72, 0.24), 13)
 	_btn_door.pressed.connect(func(): bus.toggle_door())
 	act_col.add_child(_btn_door)
 
+	var light_row := HBoxContainer.new()
+	light_row.add_theme_constant_override("separation", 6)
+	act_col.add_child(light_row)
+
 	_btn_lights = Button.new()
-	_btn_lights.text = "LIGHTS ON"
-	_btn_lights.custom_minimum_size = Vector2(106, 44)
-	_style_btn(_btn_lights, Color(0.14, 0.20, 0.12, 0.88), Color(0.98, 0.92, 0.44), 13)
+	_btn_lights.text = "LIGHT"
+	_btn_lights.custom_minimum_size = Vector2(58, 42)
+	_style_btn(_btn_lights, Color(0.14, 0.20, 0.12, 0.88), Color(0.98, 0.92, 0.44), 12)
 	_btn_lights.pressed.connect(func():
 		bus.toggle_headlights()
-		_btn_lights.text = "LIGHTS ON" if bus.headlights_on else "LIGHTS OFF"
+		_btn_lights.text = "LIGHT" if bus.headlights_on else "OFF"
 	)
-	act_col.add_child(_btn_lights)
+	light_row.add_child(_btn_lights)
+
+	var btn_dip := Button.new()
+	btn_dip.text = "DIP"
+	btn_dip.custom_minimum_size = Vector2(50, 42)
+	_style_btn(btn_dip, Color(0.12, 0.20, 0.34, 0.90), Color(0.65, 0.92, 1.0), 12)
+	btn_dip.pressed.connect(func(): bus.trigger_dipper())
+	light_row.add_child(btn_dip)
+
+	var horn_row := HBoxContainer.new()
+	horn_row.add_theme_constant_override("separation", 6)
+	act_col.add_child(horn_row)
 
 	var btn_horn := Button.new()
 	btn_horn.text = "HORN"
-	btn_horn.custom_minimum_size = Vector2(106, 58)
-	_style_btn(btn_horn, Color(0.68, 0.28, 0.04, 0.92), Color(1.0, 0.80, 0.18), 18)
+	btn_horn.custom_minimum_size = Vector2(64, 52)
+	_style_btn(btn_horn, Color(0.68, 0.28, 0.04, 0.92), Color(1.0, 0.80, 0.18), 14)
 	btn_horn.button_down.connect(func(): bus.blast_horn())
-	act_col.add_child(btn_horn)
+	horn_row.add_child(btn_horn)
+
+	var btn_horn2 := Button.new()
+	btn_horn2.text = "♫"
+	btn_horn2.custom_minimum_size = Vector2(44, 52)
+	_style_btn(btn_horn2, Color(0.46, 0.18, 0.52, 0.92), Color(0.98, 0.72, 1.0), 20)
+	btn_horn2.button_down.connect(func(): bus.blast_musical_horn())
+	horn_row.add_child(btn_horn2)
 
 	# --- BOTTOM-LEFT: STEERING BUTTONS + INDICATORS ---
 	var ind_row := HBoxContainer.new()

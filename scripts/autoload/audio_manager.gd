@@ -1,5 +1,5 @@
 extends Node
-## Centralized procedural WAV audio manager for engine, Indian horn, air brake, doors, and UI chimes.
+## Centralized audio manager for Indian diesel/Volvo engine loops, dual-tone & musical horns, air brakes, doors, chimes, and 3D traffic horns.
 
 var _engine_player: AudioStreamPlayer
 var _sfx_players: Dictionary = {}
@@ -15,6 +15,8 @@ func _ready() -> void:
 
 	var map := {
 		"horn": "res://assets/audio/horn_indian.wav",
+		"horn_musical": "res://assets/audio/horn_musical.wav",
+		"horn_traffic": "res://assets/audio/horn_traffic.wav",
 		"air_brake": "res://assets/audio/air_brake.wav",
 		"door": "res://assets/audio/door_pneumatic.wav",
 		"ticket": "res://assets/audio/ticket_ding.wav",
@@ -27,7 +29,7 @@ func _ready() -> void:
 			_sfx_streams[k] = st
 			var p := AudioStreamPlayer.new()
 			p.stream = st
-			p.volume_db = -4.0 if k == "horn" else -7.0
+			p.volume_db = -3.5 if ("horn" in k) else -7.0
 			add_child(p)
 			_sfx_players[k] = p
 
@@ -67,6 +69,9 @@ func play_sfx(name_key: String, pitch: float = 1.0) -> void:
 		var p: AudioStreamPlayer = _sfx_players[name_key]
 		p.pitch_scale = pitch
 		p.play()
+
+func get_stream(name_key: String) -> AudioStream:
+	return _sfx_streams.get(name_key)
 
 func set_muted(val: bool) -> void:
 	_muted = val

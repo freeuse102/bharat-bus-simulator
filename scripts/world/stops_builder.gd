@@ -1,8 +1,9 @@
 extends RefCounted
-## Builds authentic IndianOil-style Petrol Pump ("Bharat Indian Fuel") and Shree Ji Highway Dhaba
-## (open tandoor kitchen, chai ki tapri, woven charpai cots, washroom, parked truck & AI bus).
+## Upgraded Shree Ji Highway Dhaba & IndianOil-style Petrol Pump with Poly Haven PBR surfaces
+## and crisp single-face QuadMesh decals (zero stretched/cropped signs!).
 
 const VehicleFactory = preload("res://scripts/ai/vehicle_mesh_factory.gd")
+const MeshShapes = preload("res://scripts/core/mesh_shapes.gd")
 
 static func _mat(col: Color, rough: float = 0.72, metal: float = 0.05, emit: Color = Color.BLACK, energy: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -72,43 +73,35 @@ static func _build_charpai(parent: Node3D, pos: Vector3, yaw: float, mat_wood: M
 	_box(grp, "RailB", Vector3(1.92, 0.09, 0.07), Vector3(0, 0.44, 0.45), mat_wood)
 
 static func build_dhaba(parent: Node3D) -> Dictionary:
-	## Shree Ji Highway Dhaba at z = -205 to -312 on left (-X) side.
 	var root := Node3D.new()
 	root.name = "ShreeJiDhaba"
 	parent.add_child(root)
 
-	var mat_yard := _mat_tex("res://assets/textures/dirt_shoulder.png", Vector3(10, 18, 1), 0.92)
-	var mat_conc := _mat_tex("res://assets/textures/concrete.png", Vector3(6, 10, 1), 0.86)
+	var mat_yard := MeshShapes.make_pbr_mat("pbr_dirt", Vector3(8, 16, 1), Color(0.56, 0.46, 0.34))
+	var mat_conc := MeshShapes.make_pbr_mat("pbr_concrete", Vector3(5, 10, 1), Color(0.68, 0.66, 0.62))
 	var mat_brick := _mat(Color(0.68, 0.28, 0.18), 0.88)
 	var mat_cream := _mat(Color(0.95, 0.88, 0.72), 0.78)
-	var mat_tin := _mat(Color(0.32, 0.44, 0.56), 0.52, 0.45)
+	var mat_tin := _mat(Color(0.30, 0.42, 0.54), 0.50, 0.48)
 	var mat_wood := _mat(Color(0.42, 0.24, 0.12), 0.86)
 	var mat_rope := _mat_tex("res://assets/textures/charpai_rope.png", Vector3(2, 1, 1), 0.92)
-	var mat_sign_main := _mat_tex("res://assets/textures/sign_dhaba_main.png", Vector3.ONE, 0.4)
-	var mat_sign_chai := _mat_tex("res://assets/textures/sign_chai_tapri.png", Vector3.ONE, 0.4)
-	var mat_adv := _mat_tex("res://assets/textures/sign_dhaba_adv.png", Vector3.ONE, 0.45)
 	var mat_bulb := _mat(Color(1.0, 0.90, 0.52), 0.2, 0.0, Color(1.0, 0.84, 0.36), 2.8)
 	var mat_ember := _mat(Color(1.0, 0.34, 0.04), 0.3, 0.0, Color(1.0, 0.32, 0.04), 3.2)
 
-	# Advance highway sign board before turn-in
 	_cyl(root, "AdvPole", 0.12, 5.2, Vector3(-12.2, 2.6, -165.0), _mat(Color(0.35, 0.36, 0.40)), 8)
-	_box(root, "AdvBoard", Vector3(4.8, 1.45, 0.18), Vector3(-12.2, 4.6, -165.0), mat_adv)
+	_box(root, "AdvBack", Vector3(5.0, 1.55, 0.16), Vector3(-12.2, 4.6, -165.0), _mat(Color(0.08, 0.36, 0.20)))
+	MeshShapes.add_decal_quad(root, "AdvBoard", 4.8, 1.45, Vector3(-12.2, 4.6, -164.9), Vector3(0, 0, 1), "res://assets/textures/sign_dhaba_adv.png")
 
-	# Large rustic gravel+dirt deceleration apron
 	_box(root, "DhabaYard", Vector3(44.0, 0.03, 112.0), Vector3(-34.0, 0.015, -258.0), mat_yard)
-	# Paved seating terrace
 	_box(root, "SeatingPad", Vector3(17.0, 0.14, 52.0), Vector3(-37.0, 0.07, -258.0), mat_conc)
 
-	# --- OPEN TANDOOR KITCHEN BUILDING ---
 	_box(root, "KitchenBack", Vector3(7.5, 4.2, 24.0), Vector3(-45.5, 2.1, -258.0), mat_cream, true)
 	_box(root, "KitchenTrim", Vector3(7.8, 0.65, 24.4), Vector3(-45.5, 4.1, -258.0), mat_brick)
-	_box(root, "DhabaMainSign", Vector3(0.32, 2.8, 13.5), Vector3(-41.5, 5.3, -258.0), mat_sign_main)
+	_box(root, "DhabaSignBack", Vector3(0.28, 3.0, 14.0), Vector3(-41.5, 5.4, -258.0), mat_brick)
+	MeshShapes.add_decal_quad(root, "DhabaMainSign", 13.5, 2.8, Vector3(-41.32, 5.4, -258.0), Vector3(1, 0, 0), "res://assets/textures/sign_dhaba_main.png")
 
-	# Corrugated tin shade over charpai & open cooking counter
 	_box(root, "ShedRoof", Vector3(16.0, 0.22, 44.0), Vector3(-35.5, 4.05, -258.0), mat_tin, false, Vector3(0, 0, -0.07))
 	for pz in [-278.0, -268.0, -258.0, -248.0, -238.0]:
 		_cyl(root, "ShedPole", 0.11, 3.8, Vector3(-28.4, 1.9, pz), mat_wood, 8)
-		# Warm hanging dhaba yellow bulb!
 		_box(root, "Bulb", Vector3(0.22, 0.22, 0.22), Vector3(-28.8, 3.35, pz + 2.5), mat_bulb)
 
 	var warm_light := OmniLight3D.new()
@@ -118,15 +111,14 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	warm_light.omni_range = 24.0
 	root.add_child(warm_light)
 
-	# Visible clay tandoor oven + glowing coals + serving counter!
 	_box(root, "KitchenCounter", Vector3(1.1, 1.05, 11.0), Vector3(-40.2, 0.60, -258.0), mat_brick, true)
 	_cyl(root, "TandoorDrum", 0.72, 1.15, Vector3(-39.6, 0.70, -253.5), _mat(Color(0.54, 0.26, 0.16), 0.9), 14)
 	_cyl(root, "TandoorFire", 0.42, 0.12, Vector3(-39.6, 1.24, -253.5), mat_ember, 12)
 	_cyl(root, "ChaiPot", 0.34, 0.42, Vector3(-39.8, 1.28, -256.8), _mat(Color(0.84, 0.84, 0.86), 0.25, 0.8), 12)
 
-	# --- LIVELY CHAI KI TAPRI STALL (passengers walk here!) ---
 	_box(root, "ChaiCounter", Vector3(2.8, 1.08, 4.4), Vector3(-31.8, 0.64, -238.5), mat_wood, true)
-	_box(root, "ChaiSign", Vector3(0.24, 1.5, 4.6), Vector3(-30.2, 3.05, -238.5), mat_sign_chai)
+	_box(root, "ChaiSignBack", Vector3(0.22, 1.6, 4.8), Vector3(-30.2, 3.05, -238.5), mat_wood)
+	MeshShapes.add_decal_quad(root, "ChaiSign", 4.6, 1.48, Vector3(-30.06, 3.05, -238.5), Vector3(1, 0, 0), "res://assets/textures/sign_chai_tapri.png")
 	_cyl(root, "ChaiKettle", 0.26, 0.34, Vector3(-31.4, 1.32, -238.2), _mat(Color(0.88, 0.68, 0.22), 0.28, 0.72), 10)
 	var chai_light := OmniLight3D.new()
 	chai_light.position = Vector3(-30.0, 2.7, -238.5)
@@ -135,20 +127,18 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	chai_light.omni_range = 10.0
 	root.add_child(chai_light)
 
-	# --- 6 WOVEN CHARPAI (KHAAT) CLUSTERS ---
-	var charpai_spots := [
-		Vector3(-32.2, 0.14, -252.0), Vector3(-35.4, 0.14, -252.0),
-		Vector3(-32.2, 0.14, -260.0), Vector3(-35.4, 0.14, -260.0),
-		Vector3(-32.2, 0.14, -268.0), Vector3(-35.4, 0.14, -268.0),
-	]
-	for idx in range(charpai_spots.size()):
-		_build_charpai(root, charpai_spots[idx], 0.0 if idx % 2 == 0 else 0.08, mat_wood, mat_rope)
+	for idx in range(6):
+		var cp: Vector3 = [
+			Vector3(-32.2, 0.14, -252.0), Vector3(-35.4, 0.14, -252.0),
+			Vector3(-32.2, 0.14, -260.0), Vector3(-35.4, 0.14, -260.0),
+			Vector3(-32.2, 0.14, -268.0), Vector3(-35.4, 0.14, -268.0),
+		][idx]
+		_build_charpai(root, cp, 0.0 if idx % 2 == 0 else 0.08, mat_wood, mat_rope)
 
-	# Washroom & Handwash sink block
 	_box(root, "WashroomBlock", Vector3(5.6, 3.2, 9.0), Vector3(-45.5, 1.6, -280.0), mat_brick, true)
 	_box(root, "WashroomRoof", Vector3(6.2, 0.25, 9.6), Vector3(-45.5, 3.3, -280.0), mat_cream)
 
-	# --- ALREADY PARKED DECORATED INDIAN TRUCK & RESTING PRIVATE BUS ---
+	# Already parked decorated truck & resting private deluxe bus
 	var parked_truck := VehicleFactory.create_vehicle_mesh("truck")
 	parked_truck.position = Vector3(-41.0, 0.02, -222.0)
 	parked_truck.rotation.y = 0.08
@@ -159,14 +149,12 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	parked_bus.rotation.y = -0.05
 	root.add_child(parked_bus)
 
-	# Glowing orange Player Dhaba Bay (x = -20.5, z = -258)
 	var mat_zone := _mat(Color(1.0, 0.56, 0.12), 0.4, 0.0, Color(1.0, 0.52, 0.08), 0.9)
 	_box(root, "DhabaBayF", Vector3(4.6, 0.04, 0.45), Vector3(-20.5, 0.045, -266.0), mat_zone)
 	_box(root, "DhabaBayB", Vector3(4.6, 0.04, 0.45), Vector3(-20.5, 0.045, -250.0), mat_zone)
 	_box(root, "DhabaBayL", Vector3(0.45, 0.04, 16.0), Vector3(-22.8, 0.045, -258.0), mat_zone)
 	_box(root, "DhabaBayR", Vector3(0.45, 0.04, 16.0), Vector3(-18.2, 0.045, -258.0), mat_zone)
 
-	# Return passenger hangout destinations for Dhaba Break choreography!
 	return {
 		"bay_pos": Vector3(-20.5, 0.0, -258.0),
 		"hangouts": [
@@ -186,40 +174,36 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	}
 
 static func build_petrol_pump(parent: Node3D) -> Dictionary:
-	## Authentic IndianOil-inspired Orange/White/Oxford-Blue Petrol Pump ("Bharat Indian Fuel") at z = -460 to -555.
 	var root := Node3D.new()
 	root.name = "IndianFuelPump"
 	parent.add_child(root)
 
-	var mat_conc := _mat_tex("res://assets/textures/concrete.png", Vector3(8, 16, 1), 0.78)
+	var mat_conc := MeshShapes.make_pbr_mat("pbr_concrete", Vector3(6, 14, 1), Color(0.72, 0.72, 0.72))
 	var mat_kerb := _mat_tex("res://assets/textures/kerb_yellow_black.png", Vector3(6, 1, 1), 0.70)
-	var mat_orange := _mat(Color(0.95, 0.44, 0.13), 0.36, 0.18)    # Vivid Tangelo
-	var mat_blue := _mat(Color(0.0, 0.20, 0.55), 0.36, 0.20)       # Oxford Blue
-	var mat_white := _mat(Color(0.96, 0.97, 0.98), 0.38, 0.10)     # Milky White
-	var mat_fascia := _mat_tex("res://assets/textures/pump_fascia.png", Vector3.ONE, 0.32)
-	var mat_tower := _mat_tex("res://assets/textures/pump_price_tower.png", Vector3.ONE, 0.35)
-	var mat_adv := _mat_tex("res://assets/textures/sign_pump_adv.png", Vector3.ONE, 0.45)
-	var mat_glass := _mat(Color(0.18, 0.36, 0.48), 0.10, 0.35)
+	var mat_orange := _mat(Color(0.95, 0.44, 0.13), 0.34, 0.22)
+	var mat_blue := _mat(Color(0.0, 0.20, 0.55), 0.34, 0.24)
+	var mat_white := _mat(Color(0.96, 0.97, 0.98), 0.36, 0.12)
+	var mat_glass := _mat(Color(0.18, 0.36, 0.48), 0.08, 0.38)
 
-	# Advance sign board on highway
 	_cyl(root, "PumpAdvPole", 0.12, 5.2, Vector3(-12.2, 2.6, -425.0), _mat(Color(0.35, 0.36, 0.40)), 8)
-	_box(root, "PumpAdvBoard", Vector3(4.8, 1.45, 0.18), Vector3(-12.2, 4.6, -425.0), mat_adv)
+	_box(root, "PumpAdvBack", Vector3(5.0, 1.55, 0.16), Vector3(-12.2, 4.6, -425.0), mat_blue)
+	MeshShapes.add_decal_quad(root, "PumpAdvBoard", 4.8, 1.45, Vector3(-12.2, 4.6, -424.9), Vector3(0, 0, 1), "res://assets/textures/sign_pump_adv.png")
 
-	# Clean concrete forecourt apron off left side of highway
 	_box(root, "PumpApron", Vector3(38.0, 0.04, 98.0), Vector3(-31.0, 0.02, -508.0), mat_conc)
 
-	# Tall Monolith Price Tower near entry!
+	# Tall Monolith Price Tower with crisp QuadMesh front/back faces!
 	_box(root, "PriceTower", Vector3(2.2, 6.8, 0.55), Vector3(-14.2, 3.4, -470.0), mat_blue, true)
-	_box(root, "PriceFaceF", Vector3(2.05, 6.4, 0.60), Vector3(-14.2, 3.4, -470.0), mat_tower)
+	MeshShapes.add_decal_quad(root, "PriceFaceF", 2.08, 6.45, Vector3(-14.2, 3.4, -469.70), Vector3(0, 0, 1), "res://assets/textures/pump_price_tower.png")
+	MeshShapes.add_decal_quad(root, "PriceFaceB", 2.08, 6.45, Vector3(-14.2, 3.4, -470.30), Vector3(0, 0, -1), "res://assets/textures/pump_price_tower.png")
 
-	# --- ICONIC 6.0m CLEARANCE 3-COLOR CANOPY ---
+	# 3-Color ACP Canopy with crisp single-face fascia decals on all 4 sides!
 	_box(root, "CanopySlab", Vector3(19.0, 0.45, 24.0), Vector3(-24.5, 6.2, -508.0), mat_white)
-	# Branded ACP Fascia bands on all 4 edges!
-	_box(root, "FasciaRoad", Vector3(0.28, 1.45, 24.3), Vector3(-14.9, 6.65, -508.0), mat_fascia)
-	_box(root, "FasciaBack", Vector3(0.28, 1.45, 24.3), Vector3(-34.1, 6.65, -508.0), mat_fascia)
-	_box(root, "FasciaFront", Vector3(19.3, 1.45, 0.28), Vector3(-24.5, 6.65, -495.9), mat_fascia)
-	_box(root, "FasciaRear", Vector3(19.3, 1.45, 0.28), Vector3(-24.5, 6.65, -520.1), mat_fascia)
-	# Bright canopy LED under-lighting
+	_box(root, "CanopyTrimBox", Vector3(19.2, 1.45, 24.2), Vector3(-24.5, 6.65, -508.0), mat_blue)
+	MeshShapes.add_decal_quad(root, "FasciaRoad", 24.2, 1.45, Vector3(-14.86, 6.65, -508.0), Vector3(1, 0, 0), "res://assets/textures/pump_fascia.png")
+	MeshShapes.add_decal_quad(root, "FasciaBack", 24.2, 1.45, Vector3(-34.14, 6.65, -508.0), Vector3(-1, 0, 0), "res://assets/textures/pump_fascia.png")
+	MeshShapes.add_decal_quad(root, "FasciaFront", 19.2, 1.45, Vector3(-24.5, 6.65, -495.86), Vector3(0, 0, 1), "res://assets/textures/pump_fascia.png")
+	MeshShapes.add_decal_quad(root, "FasciaRear", 19.2, 1.45, Vector3(-24.5, 6.65, -520.14), Vector3(0, 0, -1), "res://assets/textures/pump_fascia.png")
+
 	for lx in [-20.0, -29.0]:
 		for lz in [-502.0, -514.0]:
 			var clight := OmniLight3D.new()
@@ -229,29 +213,24 @@ static func build_petrol_pump(parent: Node3D) -> Dictionary:
 			clight.omni_range = 16.0
 			root.add_child(clight)
 
-	# --- 2 DISPENSER ISLANDS + CLAD PILLARS ---
 	for ix in [-24.5, -31.0]:
 		_box(root, "Island", Vector3(1.8, 0.22, 11.0), Vector3(ix, 0.13, -508.0), mat_kerb, true)
 		for pz in [-503.0, -513.0]:
 			_box(root, "PillarLower", Vector3(0.62, 2.2, 0.62), Vector3(ix, 1.2, pz), mat_blue, true)
 			_box(root, "PillarUpper", Vector3(0.56, 3.8, 0.56), Vector3(ix, 4.2, pz), mat_white)
 			_box(root, "PillarBand", Vector3(0.64, 0.55, 0.64), Vector3(ix, 2.45, pz), mat_orange)
-		# Fuel Dispenser Kiosk in center of island
 		_box(root, "DispBase", Vector3(0.86, 1.95, 1.35), Vector3(ix, 1.2, -508.0), mat_white, true)
 		_box(root, "DispTop", Vector3(0.92, 0.42, 1.42), Vector3(ix, 2.25, -508.0), mat_orange)
 		_box(root, "DispScreen", Vector3(0.94, 0.48, 0.72), Vector3(ix, 1.65, -508.0), _mat(Color(0.08, 0.14, 0.10), 0.2, 0.0, Color(0.2, 1.0, 0.45), 1.0))
 
-	# Glass-front Pump Office & Lubricant Shop behind apron
 	_box(root, "OfficeRoom", Vector3(7.0, 3.8, 16.0), Vector3(-42.5, 1.9, -508.0), mat_white, true)
 	_box(root, "OfficeGlass", Vector3(0.2, 2.2, 9.0), Vector3(-38.9, 1.8, -508.0), mat_glass)
 	_box(root, "OfficeFascia", Vector3(7.3, 0.85, 16.4), Vector3(-42.5, 3.8, -508.0), mat_blue)
 	_box(root, "OfficeStripe", Vector3(7.4, 0.35, 16.5), Vector3(-42.5, 4.35, -508.0), mat_orange)
 
-	# FREE AIR / HAWA kiosk
 	_box(root, "AirKiosk", Vector3(1.2, 2.0, 1.2), Vector3(-16.2, 1.0, -540.0), mat_blue, true)
 	_box(root, "AirCap", Vector3(1.3, 0.35, 1.3), Vector3(-16.2, 2.1, -540.0), mat_orange)
 
-	# Diesel Refuel Bay marker on OUTER lane (x = -19.5, z = -508)
 	var mat_fuel := _mat(Color(0.22, 0.82, 1.0), 0.35, 0.0, Color(0.18, 0.78, 1.0), 0.95)
 	_box(root, "FuelBayF", Vector3(4.4, 0.04, 0.42), Vector3(-19.5, 0.05, -515.5), mat_fuel)
 	_box(root, "FuelBayB", Vector3(4.4, 0.04, 0.42), Vector3(-19.5, 0.05, -500.5), mat_fuel)

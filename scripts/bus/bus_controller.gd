@@ -1,8 +1,10 @@
 extends VehicleBody3D
-## Realistic Indian heavy bus controller (VehicleBody3D suspension, D/N/R, air brakes, doors, horn, indicators, lights, 4 cameras including 360° cabin).
+## Upgraded heavy Indian bus physics: realistic air-suspension nose-dive on braking, squat on throttle,
+## cornering roll, live side mirrors in Cabin 360°, musical horn, headlight dipper flash, and stair/seat helpers!
 
 signal door_state_changed(is_open: bool)
 signal horn_blasted()
+signal dipper_flashed()
 signal camera_changed(mode_name: String)
 
 const BusSpecs = preload("res://scripts/bus/bus_specs.gd")
@@ -15,14 +17,13 @@ var bus_type: String = "sarkari"
 var specs: Dictionary = {}
 var parts: Dictionary = {}
 
-# Controls fed from HUD touch buttons or direct overrides/QA
 var ctrl_throttle: float = 0.0
 var ctrl_brake: float = 0.0
-var ctrl_steer: float = 0.0  # -1 = left, +1 = right
+var ctrl_steer: float = 0.0
 var touch_throttle: float = 0.0
 var touch_brake: float = 0.0
 var touch_steer: float = 0.0
-var gear: int = 1            # -1 = R, 0 = N, 1 = D
+var gear: int = 1
 
 var speed_kmh: float = 0.0
 var forward_speed_ms: float = 0.0
@@ -33,12 +34,15 @@ var headlights_on: bool = true
 var ind_left: bool = false
 var ind_right: bool = false
 var hazard_on: bool = false
+var _dipper_timer: float = 0.0
 var _blink_timer: float = 0.0
 var _blink_state: bool = false
 var _was_braking: bool = false
 var _horn_cooldown: float = 0.0
+var _prev_speed_ms: float = 0.0
+var _cabin_inertia_z: float = 0.0
+var _cabin_inertia_x: float = 0.0
 
-# Camera rig
 var cam_mode: int = CamMode.CHASE
 var cam: Camera3D
 var look_yaw: float = 0.0
@@ -46,7 +50,6 @@ var look_pitch: float = -0.05
 var _cam_current_pos: Vector3 = Vector3.ZERO
 var _cam_initialized: bool = false
 
-# Wheels
 var _wheels: Array[VehicleWheel3D] = []
 var _last_pos: Vector3 = Vector3.ZERO
 var _collision_cd: float = 0.0
@@ -57,23 +60,21 @@ func setup(selected_type: String) -> void:
 
 	mass = specs["mass"]
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, 0.72, 0.0)
-	linear_damp = 0.06
-	angular_damp = 0.85
+	center_of_mass = Vector3(0.0, float(specs["com_y"]), 0.0)
+	linear_damp = 0.05
+	angular_damp = 0.55 # Softer angular damping so nose-dive & body roll feel alive!
 	can_sleep = false
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
 
-	# Main chassis box collider (high enough above road for suspension travel)
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(specs["width"], specs["height"] - 0.52, specs["length"])
+	box.size = Vector3(specs["width"], specs["height"] - 0.56, specs["length"])
 	col.shape = box
-	col.position = Vector3(0.0, specs["chassis_bottom_y"] + (specs["height"] - 0.52) * 0.5, 0.0)
+	col.position = Vector3(0.0, specs["chassis_bottom_y"] + (specs["height"] - 0.56) * 0.5, 0.0)
 	add_child(col)
 
-	# Add 4 tuned VehicleWheel3D nodes
 	var track_x: float = specs["wheel_track_half"]
 	var front_z: float = specs["front_axle_z"]
 	var rear_z: float = specs["rear_axle_z"]
@@ -91,23 +92,21 @@ func setup(selected_type: String) -> void:
 		w.use_as_steering = wd[2]
 		w.use_as_traction = wd[3]
 		w.wheel_radius = r
-		w.wheel_rest_length = 0.22
+		w.wheel_rest_length = 0.24
 		w.suspension_travel = specs["susp_travel"]
 		w.suspension_stiffness = specs["susp_stiffness"]
-		w.suspension_max_force = float(specs["mass"]) * 9.81 * 1.4
+		w.suspension_max_force = float(specs["mass"]) * 9.81 * 1.45
 		w.damping_compression = specs["damping_comp"]
 		w.damping_relaxation = specs["damping_relax"]
 		w.wheel_friction_slip = specs["friction_slip"]
-		w.wheel_roll_influence = 0.12
+		w.wheel_roll_influence = float(specs["roll_influence"])
 		add_child(w)
 		BusBuilder.add_wheel_mesh(w, r, 0.36 if wd[3] else 0.32)
 		_wheels.append(w)
 
-	# Build detailed visual body + hollow cabin + door + steering + lights
-	parts = BusBuilder.build_bus_visuals(self, bus_type)
+	parts = BusBuilder.build_bus_visuals(self, bus_type, true)
 	_apply_headlights()
 
-	# Camera attached as top-level child so chase cam smoothly lags!
 	cam = Camera3D.new()
 	cam.name = "BusCamera"
 	cam.current = true
@@ -124,13 +123,16 @@ func _physics_process(delta: float) -> void:
 		_horn_cooldown -= delta
 	if _collision_cd > 0.0:
 		_collision_cd -= delta
+	if _dipper_timer > 0.0:
+		_dipper_timer -= delta
+		_apply_headlights()
 
-	# Forward direction of our bus mesh is local -Z
 	var fwd := -global_transform.basis.z
 	forward_speed_ms = linear_velocity.dot(fwd)
 	speed_kmh = absf(forward_speed_ms) * 3.6
+	var accel_ms2 := (forward_speed_ms - _prev_speed_ms) / maxf(delta, 0.001)
+	_prev_speed_ms = forward_speed_ms
 
-	# Read keyboard fallback combined with touch HUD and direct overrides
 	var kb_t := Input.get_action_strength("throttle")
 	var kb_b := Input.get_action_strength("brake")
 	var kb_l := Input.get_action_strength("steer_left")
@@ -139,26 +141,23 @@ func _physics_process(delta: float) -> void:
 	var b_in := maxf(maxf(ctrl_brake, touch_brake), kb_b)
 	var s_in := clampf(ctrl_steer + touch_steer + (kb_r - kb_l), -1.0, 1.0)
 
-	# Keep bus safely stopped when door is open (real Indian safety interlock feel!)
 	var max_spd: float = specs["max_speed_kmh"]
 	var rev_spd: float = specs["reverse_speed_kmh"]
 	var ef: float = specs["engine_force"]
 	var bf: float = specs["brake_force"]
 
-	# Compute target engine force (in Godot 4, negative engine_force drives local -Z forward!)
 	var applied_engine := 0.0
 	var applied_brake := 0.0
 	if door_open and speed_kmh < 6.0:
-		applied_brake = bf * 0.9
+		applied_brake = bf * 0.95
 	elif gear == 1:
 		if b_in > 0.05:
 			applied_brake = bf * b_in
 		elif t_in > 0.05 and forward_speed_ms * 3.6 < max_spd:
-			# Torque tapering near top speed
-			var ratio := clampf(1.0 - (forward_speed_ms * 3.6) / (max_spd + 10.0), 0.15, 1.0)
+			var ratio := clampf(1.0 - (forward_speed_ms * 3.6) / (max_spd + 10.0), 0.16, 1.0)
 			applied_engine = -ef * t_in * ratio
 		elif t_in <= 0.05:
-			applied_brake = bf * 0.08  # subtle rolling resistance
+			applied_brake = bf * 0.08
 	elif gear == -1:
 		if b_in > 0.05:
 			applied_brake = bf * b_in
@@ -169,29 +168,38 @@ func _physics_process(delta: float) -> void:
 	else:
 		applied_brake = bf * (0.1 + b_in * 0.9)
 
-	# Out of fuel limp protection
 	if GameState.fuel_liters <= 0.05 and t_in > 0.05:
 		applied_engine = 0.0
 
-	# Fuel consumption proportional to distance moved
+	# --- REALISTIC AIR-SUSPENSION NOSE-DIVE, THROTTLE SQUAT & ANTI-FLIP CLAMP ---
+	var dive_k: float = float(specs["dive_strength"])
+	if b_in > 0.12 and speed_kmh > 6.0 and gear >= 0:
+		# Nose pitches downward around local +X? Wait: right-hand rule around +X rotates -Z UP (+pitch) and +Z UP?
+		# Rotating around -X sends -Z DOWN (nose dive!). Let's verify in qa_verify.gd!
+		apply_torque(global_transform.basis.x * (-dive_k * b_in * clampf(speed_kmh / 45.0, 0.35, 1.2)))
+	elif t_in > 0.25 and gear == 1 and speed_kmh < max_spd * 0.85:
+		# Slight rear squat (nose rises gently on acceleration!)
+		apply_torque(global_transform.basis.x * (dive_k * 0.42 * t_in))
+
+	# Gentle roll stabilization so bus leans dramatically without ever flipping!
+	if absf(rotation.z) > 0.22:
+		apply_torque(global_transform.basis.z * (-rotation.z * dive_k * 2.4))
+
+	# Cabin camera inertia (head pitches forward under braking, leans on turns!)
+	_cabin_inertia_z = lerpf(_cabin_inertia_z, clampf(-accel_ms2 * 0.018, -0.10, 0.08), clampf(delta * 6.5, 0.0, 1.0))
+	_cabin_inertia_x = lerpf(_cabin_inertia_x, clampf(s_in * (speed_kmh / 65.0) * 0.06, -0.08, 0.08), clampf(delta * 5.0, 0.0, 1.0))
+
 	var dist_step := global_position.distance_to(_last_pos)
 	_last_pos = global_position
 	if dist_step > 0.005 and dist_step < 15.0:
-		var burn := dist_step * float(specs["fuel_rate"]) * (0.7 + t_in * 0.5)
-		GameState.fuel_liters = maxf(0.0, GameState.fuel_liters - burn)
+		GameState.fuel_liters = maxf(0.0, GameState.fuel_liters - dist_step * float(specs["fuel_rate"]) * (0.7 + t_in * 0.5))
 
-	# Speed-sensitive steering (note: positive steering turns LEFT in Godot VehicleBody3D when moving +Z;
-	# Wait — test sign carefully: when driving -Z forward, right-hand steering wheel turns RIGHT (+X) -> negative steering angle?
-	# We'll verify this directly in qa_verify.gd!)
 	var spd_factor := clampf(speed_kmh / 80.0, 0.0, 1.0)
 	var max_steer := lerpf(specs["max_steer_low"], specs["max_steer_high"], spd_factor)
-	# For bus facing -Z: s_in = +1 (right) maps to -max_steer, s_in = -1 (left) maps to +max_steer
-	var target_steer := -s_in * max_steer
-	steering = lerpf(steering, target_steer, clampf(delta * 5.2, 0.0, 1.0))
+	steering = lerpf(steering, -s_in * max_steer, clampf(delta * 5.2, 0.0, 1.0))
 	engine_force = applied_engine
 	brake = applied_brake
 
-	# Simulated 5-speed automatic gear indicator
 	if gear == -1:
 		current_display_gear = -1
 	elif gear == 0:
@@ -199,26 +207,21 @@ func _physics_process(delta: float) -> void:
 	else:
 		current_display_gear = clampi(int(speed_kmh / 18.0) + 1, 1, 5)
 
-	# Air-brake hiss on heavy braking release / stop
 	var braking_now := b_in > 0.35 and speed_kmh > 10.0
 	if _was_braking and not braking_now and speed_kmh < 18.0:
 		AudioManager.play_sfx("air_brake", randf_range(0.92, 1.08))
 	_was_braking = braking_now
 
-	# Brake lights brighten when braking
 	var tail_mat: StandardMaterial3D = parts.get("tail_mat")
 	if tail_mat != null:
 		tail_mat.emission_energy_multiplier = 2.6 if (b_in > 0.1 or door_open) else 0.55
 
-	# Rotate steering wheel mesh realistically!
 	var sp: Node3D = parts.get("steering_pivot")
 	if sp != null:
 		sp.rotation.z = lerpf(sp.rotation.z, -s_in * 1.45, clampf(delta * 8.0, 0.0, 1.0))
 
-	# Engine sound update
 	AudioManager.update_engine_pitch(speed_kmh, t_in if gear != 0 else 0.0)
 
-	# Pneumatic door fold animation
 	var target_door := 1.0 if door_open else 0.0
 	door_anim = lerpf(door_anim, target_door, clampf(delta * 4.5, 0.0, 1.0))
 	var pf: Node3D = parts.get("door_pivot_front")
@@ -228,15 +231,29 @@ func _physics_process(delta: float) -> void:
 	if pr != null:
 		pr.rotation.y = door_anim * 1.32
 
-	# Turn indicators & hazard blink
 	_update_indicators(delta)
 
-	# Keep trip timer ticking while playing
 	if not GameState.trip_finished:
 		GameState.trip_time_sec += delta
 
 func _process(delta: float) -> void:
 	_update_camera(delta)
+	_sync_live_mirrors()
+
+func _sync_live_mirrors() -> void:
+	var vps: Array = parts.get("mirror_viewports", [])
+	var active := (cam_mode == CamMode.CABIN_360)
+	for sv in vps:
+		if sv is SubViewport:
+			sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+			if active:
+				var mcam: Camera3D = sv.get_meta("mirror_cam", null)
+				if mcam != null:
+					var mount: Vector3 = sv.get_meta("mount_local")
+					var side_s: float = float(sv.get_meta("side_s"))
+					mcam.global_position = global_transform * mount
+					var look_rear := global_transform * (mount + Vector3(side_s * 1.2, -0.4, 16.0))
+					mcam.look_at(look_rear, Vector3.UP)
 
 func _update_indicators(delta: float) -> void:
 	var active_l := ind_left or hazard_on
@@ -267,22 +284,22 @@ func _update_camera(delta: float) -> void:
 
 	if cam_mode == CamMode.CHASE:
 		var orbit := Basis(Vector3.UP, look_yaw) * Basis(Vector3.RIGHT, clampf(look_pitch, -0.45, 0.25))
-		var back_vec := basis_bus * (orbit * Vector3(0.0, 4.9, 13.8))
+		var back_vec := basis_bus * (orbit * Vector3(0.0, 5.0, 14.2))
 		target_pos = global_position + back_vec
-		target_pos.y = maxf(target_pos.y, 1.4)
-		target_look = global_position + Vector3(0.0, 2.35, 0.0) + (-basis_bus.z * 3.5)
+		target_pos.y = maxf(target_pos.y, 1.45)
+		target_look = global_position + Vector3(0.0, 2.35, 0.0) + (-basis_bus.z * 3.8)
 		cam.fov = lerpf(cam.fov, 64.0 + clampf(speed_kmh / 110.0, 0.0, 1.0) * 10.0, clampf(delta * 4.0, 0.0, 1.0))
 	elif cam_mode == CamMode.CABIN_360:
-		var eye_local: Vector3 = specs["driver_eye"]
+		var eye_local: Vector3 = specs["driver_eye"] + Vector3(_cabin_inertia_x, 0.0, _cabin_inertia_z)
 		target_pos = global_transform * eye_local
 		var look_dir := basis_bus * (Basis(Vector3.UP, look_yaw) * Basis(Vector3.RIGHT, clampf(look_pitch, -0.75, 0.72)) * Vector3(0, 0, -1))
 		target_look = target_pos + look_dir * 12.0
 		cam.fov = lerpf(cam.fov, 76.0, clampf(delta * 8.0, 0.0, 1.0))
 	elif cam_mode == CamMode.ROOF_WIDE:
-		target_pos = global_position + basis_bus * Vector3(0.0, 9.6, 17.5)
+		target_pos = global_position + basis_bus * Vector3(0.0, 9.8, 18.0)
 		target_look = global_position + (-basis_bus.z * 6.5)
 		cam.fov = lerpf(cam.fov, 62.0, clampf(delta * 6.0, 0.0, 1.0))
-	else: # BUMPER
+	else:
 		target_pos = global_transform * Vector3(0.0, 1.25, -specs["length"] * 0.5 - 0.15)
 		target_look = target_pos + (-basis_bus.z * 25.0)
 		cam.fov = lerpf(cam.fov, 72.0 + clampf(speed_kmh / 100.0, 0.0, 1.0) * 8.0, clampf(delta * 6.0, 0.0, 1.0))
@@ -291,7 +308,7 @@ func _update_camera(delta: float) -> void:
 		_cam_current_pos = target_pos
 		_cam_initialized = true
 	else:
-		_cam_current_pos = _cam_current_pos.lerp(target_pos, clampf(delta * 6.8, 0.0, 1.0))
+		_cam_current_pos = _cam_current_pos.lerp(target_pos, clampf(delta * 7.2, 0.0, 1.0))
 	cam.global_position = _cam_current_pos
 	cam.look_at(target_look, Vector3.UP)
 
@@ -324,19 +341,35 @@ func blast_horn() -> void:
 	AudioManager.play_sfx("horn", randf_range(0.96, 1.04))
 	horn_blasted.emit()
 
+func blast_musical_horn() -> void:
+	if _horn_cooldown > 0.0:
+		return
+	_horn_cooldown = 0.85
+	AudioManager.play_sfx("horn_musical", 1.0)
+	horn_blasted.emit()
+
+func trigger_dipper() -> void:
+	_dipper_timer = 0.52
+	AudioManager.play_sfx("tick", 1.35)
+	_apply_headlights()
+	dipper_flashed.emit()
+
 func toggle_headlights() -> void:
 	headlights_on = not headlights_on
 	_apply_headlights()
 
 func _apply_headlights() -> void:
+	var dip_high := (_dipper_timer > 0.0 and (int(_dipper_timer * 10.0) % 2 == 0))
 	var hnodes: Array = parts.get("headlight_nodes", [])
 	for n in hnodes:
 		if n is SpotLight3D:
-			n.visible = headlights_on
+			n.visible = headlights_on or dip_high
+			n.light_energy = 11.0 if dip_high else 4.2
+			n.spot_range = 75.0 if dip_high else 44.0
 	var hmats: Array = parts.get("headlight_mats", [])
 	for m in hmats:
 		if m is StandardMaterial3D:
-			m.emission_energy_multiplier = 2.6 if headlights_on else 0.1
+			m.emission_energy_multiplier = 5.5 if dip_high else (2.6 if headlights_on else 0.1)
 
 func toggle_left_indicator() -> void:
 	ind_left = not ind_left
@@ -354,13 +387,23 @@ func toggle_hazard() -> void:
 func cycle_gear(new_gear: int) -> void:
 	gear = clampi(new_gear, -1, 1)
 
-func update_seated_visuals(count: int) -> void:
-	var nodes: Array = parts.get("seated_nodes", [])
-	for i in range(nodes.size()):
-		(nodes[i] as Node3D).visible = (i < count)
-
 func get_door_world_pos() -> Vector3:
-	return global_transform * Vector3(specs["door_x"] - 1.1, 0.0, specs["door_z"])
+	return global_transform * Vector3(specs["door_x"] - 1.15, 0.0, specs["door_z"])
+
+func get_half_length() -> float:
+	return float(specs.get("length", 12.0)) * 0.5
+
+func get_half_width() -> float:
+	return float(specs.get("width", 2.55)) * 0.5
+
+func get_stair_waypoints_local() -> Array:
+	return parts.get("stair_waypoints", [])
+
+func get_seat_data() -> Array:
+	return parts.get("seat_data", [])
+
+func get_seats_holder() -> Node3D:
+	return parts.get("seats_holder")
 
 func _on_body_entered(body: Node) -> void:
 	if _collision_cd <= 0.0 and speed_kmh > 14.0 and not body.is_in_group("ground"):

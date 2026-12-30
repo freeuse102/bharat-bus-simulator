@@ -347,12 +347,12 @@ def gen_all_signs():
                    [("NH-27  JAIPUR  →  STRAIGHT", 50), ("DHABA  •  INDIAN FUEL PUMP  •  TOLL PLAZA", 30)], (1024, 256))
     gen_sign_board("sign_toll.png", (22, 74, 142), (250, 202, 42),
                    [("NHAI TOLL PLAZA", 64), ("FASTAG LANE  •  BUS ₹50", 36)], (1024, 256))
-    gen_sign_board("sign_route_board.png", (16, 18, 22), (255, 190, 20),
-                   [("LUCKNOW ⇄ JAIPUR", 58)], (768, 128), [(255, 195, 36)])
+    gen_sign_board("sign_route_board.png", (14, 16, 20), (255, 190, 20),
+                   [("LUCKNOW  -  JAIPUR", 62)], (768, 128), [(255, 206, 44)])
     gen_sign_board("sign_dhaba_adv.png", (22, 112, 62), (255, 255, 255),
-                   [("← SHREE JI DHABA", 54), ("100m LEFT • BUS PARKING", 34)], (768, 220))
+                   [("<- SHREE JI DHABA", 54), ("100m LEFT • BUS PARKING", 34)], (768, 220))
     gen_sign_board("sign_pump_adv.png", (243, 112, 33), (0, 51, 141),
-                   [("← INDIAN FUEL PUMP", 54), ("100m LEFT • DIESEL / AIR", 34)], (768, 220))
+                   [("<- INDIAN FUEL PUMP", 54), ("100m LEFT • DIESEL / AIR", 34)], (768, 220))
     gen_sign_board("sign_plate.png", (248, 210, 32), (20, 20, 20),
                    [("UP 32 AB 4721", 62)], (512, 128), [(16, 16, 16)])
 
@@ -412,12 +412,35 @@ def gen_audio():
     for i in range(hn):
         t = i / sr
         env = min(1.0, t / 0.03) * min(1.0, (0.72 - t) / 0.06)
-        # Dual resonant brassy horns (F4 + A4 + harmonics)
         a = math.sin(2 * math.pi * 349.0 * t) + 0.55 * math.sin(2 * math.pi * 698.0 * t) + 0.3 * math.sin(2 * math.pi * 1047.0 * t)
         b = math.sin(2 * math.pi * 440.0 * t) + 0.5 * math.sin(2 * math.pi * 880.0 * t) + 0.22 * math.sin(2 * math.pi * 1320.0 * t)
         s = math.tanh((a + b) * 0.55) * 0.65 * env
         horn.append(s)
     save_wav("horn_indian.wav", horn, sr)
+
+    # 3b. Indian Musical Multi-Tone Highway Horn (peppy fanfare!)
+    notes = [(0.0, 0.16, 392.0), (0.17, 0.16, 494.0), (0.34, 0.16, 587.0), (0.51, 0.14, 494.0), (0.66, 0.34, 784.0)]
+    mn = int(sr * 1.05)
+    mhorn = [0.0] * mn
+    for start, dlen, freq in notes:
+        i0 = int(start * sr)
+        i1 = min(mn, int((start + dlen) * sr))
+        for i in range(i0, i1):
+            lt = (i - i0) / sr
+            env = min(1.0, lt / 0.015) * min(1.0, (dlen - lt) / 0.04)
+            v = math.sin(2 * math.pi * freq * lt) + 0.45 * math.sin(2 * math.pi * freq * 2.0 * lt) + 0.2 * math.sin(2 * math.pi * freq * 3.0 * lt)
+            mhorn[i] = math.tanh(v * 0.65) * 0.58 * env
+    save_wav("horn_musical.wav", mhorn, sr)
+
+    # 3c. Short Traffic Impatience Honk (3D AI vehicles)
+    tn2 = int(sr * 0.30)
+    thonk = []
+    for i in range(tn2):
+        t = i / sr
+        env = min(1.0, t / 0.02) * min(1.0, (0.30 - t) / 0.04)
+        v = math.sin(2 * math.pi * 415.0 * t) + 0.6 * math.sin(2 * math.pi * 518.0 * t) + 0.35 * math.sin(2 * math.pi * 830.0 * t)
+        thonk.append(math.tanh(v * 0.6) * 0.55 * env)
+    save_wav("horn_traffic.wav", thonk, sr)
 
     # 4. Air-brake pneumatic hiss
     bn = int(sr * 0.55)

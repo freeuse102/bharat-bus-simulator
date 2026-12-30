@@ -187,7 +187,7 @@ func _select_bus(bus_type: String) -> void:
 	# Rebuild live preview mesh with rotating wheel dummies
 	for c in _bus_holder.get_children():
 		c.queue_free()
-	BusBuilder.build_bus_visuals(_bus_holder, bus_type)
+	BusBuilder.build_bus_visuals(_bus_holder, bus_type, false)
 	var sp := BusSpecs.get_specs(bus_type)
 	var r: float = sp["wheel_radius"]
 	for wp in [
