@@ -7,9 +7,17 @@ signal context_action_pressed(action_id: String)
 signal menu_requested()
 
 const MinimapScript = preload("res://scripts/ui/minimap.gd")
+const SteeringWheelScript = preload("res://scripts/ui/steering_wheel.gd")
 
 var bus
+var atmosphere
 var minimap: Control
+var steering_wheel: Control
+var _steer_row: Control
+var _btn_steer_mode: Button
+var _btn_sky: Button
+var _use_wheel: bool = false
+
 var _lbl_speed: Label
 var _lbl_gear: Label
 var _lbl_wallet: Label
@@ -30,11 +38,12 @@ var _btn_g_r: Button
 
 var _hold_left: bool = false
 var _hold_right: bool = false
+var _left_touch_idx: int = -1
+var _right_touch_idx: int = -1
 var _hold_gas: bool = false
 var _hold_brake: bool = false
 var _hold_refuel: bool = false
 
-# Touch drag tracking for smooth 360° camera look (ignores button drags cleanly via Control pass!)
 var _drag_touch_idx: int = -1
 var _last_mouse_drag: bool = false
 
@@ -54,8 +63,9 @@ func _style_btn(btn: Button, bg: Color, border: Color, font_sz: int = 16) -> voi
 	btn.add_theme_color_override("font_color", Color.WHITE)
 	btn.focus_mode = Control.FOCUS_NONE
 
-func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
+func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node, atmo_mgr = null) -> void:
 	bus = player_bus
+	atmosphere = atmo_mgr
 	layer = 5
 
 	var root := Control.new()
@@ -135,12 +145,23 @@ func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
 	var util_row := HBoxContainer.new()
 	util_row.anchor_left = 1.0
 	util_row.anchor_right = 1.0
-	util_row.offset_left = -168
+	util_row.offset_left = -268
 	util_row.offset_right = -14
 	util_row.offset_top = 12
 	util_row.offset_bottom = 52
-	util_row.add_theme_constant_override("separation", 8)
+	util_row.add_theme_constant_override("separation", 6)
 	root.add_child(util_row)
+
+	_btn_sky = Button.new()
+	_btn_sky.text = "RAIN" if (atmosphere != null and atmosphere.is_raining()) else "SKY"
+	_btn_sky.custom_minimum_size = Vector2(92, 38)
+	_style_btn(_btn_sky, Color(0.10, 0.22, 0.36, 0.88), Color(0.50, 0.82, 1.0), 12)
+	_btn_sky.pressed.connect(func():
+		if atmosphere != null:
+			atmosphere.cycle_mode()
+			_btn_sky.text = atmosphere.get_mode_name()
+	)
+	util_row.add_child(_btn_sky)
 
 	var btn_mute := Button.new()
 	btn_mute.text = "SFX"
@@ -226,63 +247,106 @@ func setup(player_bus, traffic_mgr: Node, passenger_mgr: Node) -> void:
 	btn_horn2.button_down.connect(func(): bus.blast_musical_horn())
 	horn_row.add_child(btn_horn2)
 
-	# --- BOTTOM-LEFT: STEERING BUTTONS + INDICATORS ---
+	# --- BOTTOM-LEFT: INDICATORS + WHEEL/ARROWS TOGGLE + BOTH CONTROLS ---
 	var ind_row := HBoxContainer.new()
 	ind_row.anchor_top = 1.0
 	ind_row.anchor_bottom = 1.0
 	ind_row.offset_left = 18
-	ind_row.offset_right = 248
-	ind_row.offset_top = -182
-	ind_row.offset_bottom = -134
-	ind_row.add_theme_constant_override("separation", 8)
+	ind_row.offset_right = 310
+	ind_row.offset_top = -238
+	ind_row.offset_bottom = -194
+	ind_row.add_theme_constant_override("separation", 6)
 	root.add_child(ind_row)
 
 	var btn_il := Button.new()
 	btn_il.text = "◄ IND"
-	btn_il.custom_minimum_size = Vector2(68, 42)
-	_style_btn(btn_il, Color(0.10, 0.14, 0.20, 0.85), Color(0.98, 0.68, 0.14), 13)
+	btn_il.custom_minimum_size = Vector2(64, 38)
+	_style_btn(btn_il, Color(0.10, 0.14, 0.20, 0.85), Color(0.98, 0.68, 0.14), 12)
 	btn_il.pressed.connect(func(): bus.toggle_left_indicator())
 	ind_row.add_child(btn_il)
 
 	var btn_hz := Button.new()
 	btn_hz.text = "▲"
-	btn_hz.custom_minimum_size = Vector2(54, 42)
-	_style_btn(btn_hz, Color(0.28, 0.10, 0.10, 0.85), Color(1.0, 0.36, 0.24), 15)
+	btn_hz.custom_minimum_size = Vector2(44, 38)
+	_style_btn(btn_hz, Color(0.28, 0.10, 0.10, 0.85), Color(1.0, 0.36, 0.24), 14)
 	btn_hz.pressed.connect(func(): bus.toggle_hazard())
 	ind_row.add_child(btn_hz)
 
 	var btn_ir := Button.new()
 	btn_ir.text = "IND ►"
-	btn_ir.custom_minimum_size = Vector2(68, 42)
-	_style_btn(btn_ir, Color(0.10, 0.14, 0.20, 0.85), Color(0.98, 0.68, 0.14), 13)
+	btn_ir.custom_minimum_size = Vector2(64, 38)
+	_style_btn(btn_ir, Color(0.10, 0.14, 0.20, 0.85), Color(0.98, 0.68, 0.14), 12)
 	btn_ir.pressed.connect(func(): bus.toggle_right_indicator())
 	ind_row.add_child(btn_ir)
 
-	var steer_row := HBoxContainer.new()
-	steer_row.anchor_top = 1.0
-	steer_row.anchor_bottom = 1.0
-	steer_row.offset_left = 18
-	steer_row.offset_right = 278
-	steer_row.offset_top = -126
-	steer_row.offset_bottom = -20
-	steer_row.add_theme_constant_override("separation", 16)
-	root.add_child(steer_row)
+	_btn_steer_mode = Button.new()
+	_btn_steer_mode.text = "WHEEL"
+	_btn_steer_mode.custom_minimum_size = Vector2(74, 38)
+	_style_btn(_btn_steer_mode, Color(0.12, 0.24, 0.36, 0.90), Color(0.45, 0.88, 1.0), 12)
+	_btn_steer_mode.pressed.connect(func():
+		_use_wheel = not _use_wheel
+		steering_wheel.visible = _use_wheel
+		_steer_row.visible = not _use_wheel
+		_btn_steer_mode.text = "ARROWS" if _use_wheel else "WHEEL"
+		_hold_left = false
+		_hold_right = false
+	)
+	ind_row.add_child(_btn_steer_mode)
+
+	# Virtual Interactive Steering Wheel (default toggleable right here!)
+	steering_wheel = Control.new()
+	steering_wheel.set_script(SteeringWheelScript)
+	steering_wheel.anchor_top = 1.0
+	steering_wheel.anchor_bottom = 1.0
+	steering_wheel.offset_left = 20
+	steering_wheel.offset_right = 204
+	steering_wheel.offset_top = -188
+	steering_wheel.offset_bottom = -8
+	steering_wheel.visible = _use_wheel
+	root.add_child(steering_wheel)
+
+	# Multitouch-safe Left / Right Arrow Buttons!
+	_steer_row = HBoxContainer.new()
+	_steer_row.anchor_top = 1.0
+	_steer_row.anchor_bottom = 1.0
+	_steer_row.offset_left = 18
+	_steer_row.offset_right = 278
+	_steer_row.offset_top = -132
+	_steer_row.offset_bottom = -22
+	_steer_row.add_theme_constant_override("separation", 16)
+	root.add_child(_steer_row)
 
 	var btn_l := Button.new()
 	btn_l.text = "◀"
-	btn_l.custom_minimum_size = Vector2(118, 98)
+	btn_l.custom_minimum_size = Vector2(118, 102)
 	_style_btn(btn_l, Color(0.08, 0.14, 0.22, 0.86), Color(0.96, 0.72, 0.20), 34)
-	btn_l.button_down.connect(func(): _hold_left = true)
-	btn_l.button_up.connect(func(): _hold_left = false)
-	steer_row.add_child(btn_l)
+	btn_l.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch:
+			if ev.pressed:
+				_left_touch_idx = ev.index; _hold_left = true
+			elif ev.index == _left_touch_idx:
+				_left_touch_idx = -1; _hold_left = false
+		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			_hold_left = ev.pressed
+	)
+	btn_l.mouse_exited.connect(func(): if _left_touch_idx == -1: _hold_left = false)
+	_steer_row.add_child(btn_l)
 
 	var btn_r := Button.new()
 	btn_r.text = "▶"
-	btn_r.custom_minimum_size = Vector2(118, 98)
+	btn_r.custom_minimum_size = Vector2(118, 102)
 	_style_btn(btn_r, Color(0.08, 0.14, 0.22, 0.86), Color(0.96, 0.72, 0.20), 34)
-	btn_r.button_down.connect(func(): _hold_right = true)
-	btn_r.button_up.connect(func(): _hold_right = false)
-	steer_row.add_child(btn_r)
+	btn_r.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch:
+			if ev.pressed:
+				_right_touch_idx = ev.index; _hold_right = true
+			elif ev.index == _right_touch_idx:
+				_right_touch_idx = -1; _hold_right = false
+		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			_hold_right = ev.pressed
+	)
+	btn_r.mouse_exited.connect(func(): if _right_touch_idx == -1: _hold_right = false)
+	_steer_row.add_child(btn_r)
 
 	# --- BOTTOM-CENTER: SPEEDOMETER + CONTEXTUAL ACTION BUTTON ---
 	_btn_context = Button.new()
@@ -458,7 +522,10 @@ func _on_look_area_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if bus == null:
 		return
-	bus.touch_steer = (1.0 if _hold_right else 0.0) - (1.0 if _hold_left else 0.0)
+	if _use_wheel and steering_wheel != null:
+		bus.touch_steer = steering_wheel.steer_value
+	else:
+		bus.touch_steer = (1.0 if _hold_right else 0.0) - (1.0 if _hold_left else 0.0)
 	bus.touch_throttle = 1.0 if _hold_gas else 0.0
 	bus.touch_brake = 1.0 if _hold_brake else 0.0
 

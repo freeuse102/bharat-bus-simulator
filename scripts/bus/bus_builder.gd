@@ -60,23 +60,26 @@ static func build_bus_visuals(root: Node3D, bus_type: String, enable_live_mirror
 	var wall_t := 0.10
 	var is_volvo := (bus_type == "volvo")
 
-	var mat_body := _mat_color(spec["body_color"], 0.30 if is_volvo else 0.38, 0.26 if is_volvo else 0.10)
-	var mat_roof := _mat_color(spec["roof_color"], 0.36, 0.18)
-	var mat_trim := _mat_color(spec["trim_color"], 0.32, 0.22)
-	var mat_accent := _mat_color(spec["accent_color"], 0.28, 0.28)
+	var mat_body := MeshShapes.apply_clearcoat(_mat_color(spec["body_color"], 0.22 if is_volvo else 0.28, 0.36 if is_volvo else 0.16), 0.96, 0.06)
+	var mat_roof := MeshShapes.apply_clearcoat(_mat_color(spec["roof_color"], 0.28, 0.24), 0.88, 0.10)
+	var mat_trim := MeshShapes.apply_clearcoat(_mat_color(spec["trim_color"], 0.24, 0.34), 0.95, 0.08)
+	var mat_accent := MeshShapes.apply_clearcoat(_mat_color(spec["accent_color"], 0.22, 0.38), 0.96, 0.07)
 	var mat_floor := _mat_color(Color(0.18, 0.19, 0.21), 0.78, 0.05)
 	var mat_ceiling := _mat_color(Color(0.86, 0.85, 0.82), 0.65, 0.04)
-	var mat_glass := _mat_color(Color(0.10, 0.22, 0.32), 0.05, 0.35, Color.BLACK, 0.0, 0.26 if not is_volvo else 0.34)
-	var mat_windshield := _mat_color(Color(0.14, 0.28, 0.38), 0.04, 0.25, Color.BLACK, 0.0, 0.16)
+	var mat_glass := _mat_color(Color(0.08, 0.18, 0.28), 0.03, 0.55, Color.BLACK, 0.0, 0.30 if not is_volvo else 0.38)
+	var mat_windshield := _mat_color(Color(0.12, 0.24, 0.34), 0.03, 0.38, Color.BLACK, 0.0, 0.18)
 	var mat_seat := _mat_color(spec["seat_color"], 0.72, 0.04)
 	var mat_dash := _mat_color(spec["dash_color"], 0.54, 0.14)
-	var mat_chrome := _mat_color(Color(0.86, 0.88, 0.92), 0.16, 0.88)
+	var mat_chrome := _mat_color(Color(0.86, 0.88, 0.92), 0.12, 0.92)
 	var mat_dark := _mat_color(Color(0.09, 0.09, 0.11), 0.68, 0.18)
 	var mat_rubber := _mat_color(Color(0.07, 0.07, 0.08), 0.92, 0.02)
 
 	var body_root := Node3D.new()
 	body_root.name = "BusVisuals"
 	root.add_child(body_root)
+
+	# Soft grounded Ambient Occlusion contact shadow directly underneath bus chassis & tyres!
+	MeshShapes.make_contact_ao(body_root, W + 1.5, L + 1.8, 0.035, 0.68)
 
 	# --- 1. FLOOR & ROUNDED BUMPER SKIRTS ---
 	_add_box(body_root, "ChassisFloor", Vector3(W - 0.12, 0.18, L - 0.16), Vector3(0, floor_y - 0.09, 0), mat_floor)
@@ -119,9 +122,9 @@ static func build_bus_visuals(root: Node3D, bus_type: String, enable_live_mirror
 	if left_front_len > 0.12:
 		_add_box(body_root, "WallLeftLowerFront", Vector3(wall_t, lower_h, left_front_len), Vector3(-half_W + wall_t * 0.5, lower_y, -half_L + left_front_len * 0.5), mat_trim)
 
-	# Crisp dedicated QuadMesh livery decals on BOTH sides — 100% readable, NOT covered by any strip!
-	MeshShapes.add_decal_quad(body_root, "LiveryRight", L - 0.5, lower_h + 0.16, Vector3(half_W + 0.012, lower_y - 0.02, 0.0), Vector3(1, 0, 0), spec["livery_tex"])
-	MeshShapes.add_decal_quad(body_root, "LiveryLeft", left_rear_len - 0.25, lower_h + 0.16, Vector3(-half_W - 0.012, lower_y - 0.02, left_rear_cz), Vector3(-1, 0, 0), spec["livery_tex"])
+	# Crisp dedicated QuadMesh livery decals on BOTH sides with glossy Clear Coat!
+	MeshShapes.add_decal_quad(body_root, "LiveryRight", L - 0.5, lower_h + 0.16, Vector3(half_W + 0.012, lower_y - 0.02, 0.0), Vector3(1, 0, 0), spec["livery_tex"], Color.BLACK, 0.0, false, 0.92)
+	MeshShapes.add_decal_quad(body_root, "LiveryLeft", left_rear_len - 0.25, lower_h + 0.16, Vector3(-half_W - 0.012, lower_y - 0.02, left_rear_cz), Vector3(-1, 0, 0), spec["livery_tex"], Color.BLACK, 0.0, false, 0.92)
 
 	# Side luggage hatch seams (Volvo/Sarkari under-floor bins)
 	for hz in [-1.2, 0.6, 2.3]:

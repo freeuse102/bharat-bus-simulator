@@ -111,20 +111,53 @@ static func build_dhaba(parent: Node3D) -> Dictionary:
 	warm_light.omni_range = 24.0
 	root.add_child(warm_light)
 
+	# Visible clay tandoor oven + glowing coals + serving counter + rising warm smoke/steam particles!
 	_box(root, "KitchenCounter", Vector3(1.1, 1.05, 11.0), Vector3(-40.2, 0.60, -258.0), mat_brick, true)
 	_cyl(root, "TandoorDrum", 0.72, 1.15, Vector3(-39.6, 0.70, -253.5), _mat(Color(0.54, 0.26, 0.16), 0.9), 14)
 	_cyl(root, "TandoorFire", 0.42, 0.12, Vector3(-39.6, 1.24, -253.5), mat_ember, 12)
 	_cyl(root, "ChaiPot", 0.34, 0.42, Vector3(-39.8, 1.28, -256.8), _mat(Color(0.84, 0.84, 0.86), 0.25, 0.8), 12)
 
-	_box(root, "ChaiCounter", Vector3(2.8, 1.08, 4.4), Vector3(-31.8, 0.64, -238.5), mat_wood, true)
-	_box(root, "ChaiSignBack", Vector3(0.22, 1.6, 4.8), Vector3(-30.2, 3.05, -238.5), mat_wood)
-	MeshShapes.add_decal_quad(root, "ChaiSign", 4.6, 1.48, Vector3(-30.06, 3.05, -238.5), Vector3(1, 0, 0), "res://assets/textures/sign_chai_tapri.png")
-	_cyl(root, "ChaiKettle", 0.26, 0.34, Vector3(-31.4, 1.32, -238.2), _mat(Color(0.88, 0.68, 0.22), 0.28, 0.72), 10)
+	var steam := GPUParticles3D.new()
+	steam.name = "TandoorSteam"
+	steam.amount = 22
+	steam.lifetime = 2.4
+	steam.position = Vector3(-39.6, 1.45, -253.5)
+	var spm := ParticleProcessMaterial.new()
+	spm.direction = Vector3(0.1, 1.0, 0.0)
+	spm.spread = 16.0
+	spm.initial_velocity_min = 0.8
+	spm.initial_velocity_max = 1.6
+	spm.gravity = Vector3(0.0, 0.35, 0.0)
+	steam.process_material = spm
+	var sqm := QuadMesh.new()
+	sqm.size = Vector2(0.75, 0.75)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color(0.95, 0.86, 0.76, 0.20)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sqm.material = smat
+	steam.draw_pass_1 = sqm
+	root.add_child(steam)
+
+	# Real CC0 Indian Tea Stall GLB at Chai ki Tapri corner!
+	if ResourceLoader.exists("res://assets/models/veh/tea_stall.glb"):
+		var ts_scene := load("res://assets/models/veh/tea_stall.glb") as PackedScene
+		var ts := ts_scene.instantiate() as Node3D
+		ts.scale = Vector3.ONE * 1.65
+		ts.position = Vector3(-31.8, 1.58, -238.5)
+		ts.rotation.y = PI * 0.5
+		root.add_child(ts)
+	else:
+		_box(root, "ChaiCounter", Vector3(2.8, 1.08, 4.4), Vector3(-31.8, 0.64, -238.5), mat_wood, true)
+		_cyl(root, "ChaiKettle", 0.26, 0.34, Vector3(-31.4, 1.32, -238.2), _mat(Color(0.88, 0.68, 0.22), 0.28, 0.72), 10)
+	_box(root, "ChaiSignBack", Vector3(0.22, 1.6, 4.8), Vector3(-30.2, 3.65, -238.5), mat_wood)
+	MeshShapes.add_decal_quad(root, "ChaiSign", 4.6, 1.48, Vector3(-30.06, 3.65, -238.5), Vector3(1, 0, 0), "res://assets/textures/sign_chai_tapri.png")
 	var chai_light := OmniLight3D.new()
-	chai_light.position = Vector3(-30.0, 2.7, -238.5)
+	chai_light.position = Vector3(-30.0, 2.9, -238.5)
 	chai_light.light_color = Color(1.0, 0.78, 0.38)
-	chai_light.light_energy = 2.1
-	chai_light.omni_range = 10.0
+	chai_light.light_energy = 2.8
+	chai_light.omni_range = 14.0
 	root.add_child(chai_light)
 
 	for idx in range(6):

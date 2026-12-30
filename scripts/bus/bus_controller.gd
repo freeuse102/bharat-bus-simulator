@@ -53,6 +53,10 @@ var _cam_initialized: bool = false
 var _wheels: Array[VehicleWheel3D] = []
 var _last_pos: Vector3 = Vector3.ZERO
 var _collision_cd: float = 0.0
+var _beam_cones: Array[MeshInstance3D] = []
+var _tire_sprays: Array[GPUParticles3D] = []
+var _exhaust_puffs: GPUParticles3D
+var _is_raining_mode: bool = true
 
 func setup(selected_type: String) -> void:
 	bus_type = selected_type
@@ -62,7 +66,7 @@ func setup(selected_type: String) -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, float(specs["com_y"]), 0.0)
 	linear_damp = 0.05
-	angular_damp = 0.55 # Softer angular damping so nose-dive & body roll feel alive!
+	angular_damp = 0.55
 	can_sleep = false
 	contact_monitor = true
 	max_contacts_reported = 4
@@ -105,6 +109,7 @@ func setup(selected_type: String) -> void:
 		_wheels.append(w)
 
 	parts = BusBuilder.build_bus_visuals(self, bus_type, true)
+	_build_beam_cones_and_particles()
 	_apply_headlights()
 
 	cam = Camera3D.new()
@@ -117,6 +122,88 @@ func setup(selected_type: String) -> void:
 
 	_last_pos = global_position
 	AudioManager.start_engine(bus_type)
+
+func _build_beam_cones_and_particles() -> void:
+	var half_W := float(specs["width"]) * 0.5
+	var half_L := float(specs["length"]) * 0.5
+	var floor_y := float(specs["chassis_bottom_y"]) + 0.14
+
+	# Volumetric-style additive glowing headlight beam cones (visible in night/rain mist!)
+	var cone_mat := StandardMaterial3D.new()
+	cone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cone_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	cone_mat.albedo_color = Color(1.0, 0.92, 0.72, 0.085)
+	cone_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	for sx in [-half_W + 0.38, half_W - 0.38]:
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.22
+		cm.bottom_radius = 2.65
+		cm.height = 17.5
+		cm.radial_segments = 16
+		cone.mesh = cm
+		cone.material_override = cone_mat
+		cone.position = Vector3(sx, floor_y + 0.12, -half_L - 8.85)
+		cone.rotation.x = PI * 0.5 - 0.07
+		add_child(cone)
+		_beam_cones.append(cone)
+
+	# Rear tire rain water-spray particles!
+	var spray_mat := ParticleProcessMaterial.new()
+	spray_mat.direction = Vector3(0.0, 0.42, 1.0)
+	spray_mat.spread = 28.0
+	spray_mat.initial_velocity_min = 2.5
+	spray_mat.initial_velocity_max = 6.0
+	spray_mat.gravity = Vector3(0.0, -9.0, 0.0)
+	var sp_q := QuadMesh.new()
+	sp_q.size = Vector2(0.45, 0.45)
+	var sp_m := StandardMaterial3D.new()
+	sp_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sp_m.albedo_color = Color(0.76, 0.86, 0.96, 0.24)
+	sp_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sp_m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sp_q.material = sp_m
+
+	for sx in [-float(specs["wheel_track_half"]), float(specs["wheel_track_half"])]:
+		var sp := GPUParticles3D.new()
+		sp.amount = 36
+		sp.lifetime = 0.55
+		sp.position = Vector3(sx, 0.22, float(specs["rear_axle_z"]) + 0.55)
+		sp.process_material = spray_mat
+		sp.draw_pass_1 = sp_q
+		sp.emitting = false
+		add_child(sp)
+		_tire_sprays.append(sp)
+
+	# Diesel exhaust puff behind rear-left bumper
+	_exhaust_puffs = GPUParticles3D.new()
+	_exhaust_puffs.amount = 18
+	_exhaust_puffs.lifetime = 1.1
+	_exhaust_puffs.position = Vector3(-half_W + 0.45, 0.52, half_L + 0.35)
+	var ex_pm := ParticleProcessMaterial.new()
+	ex_pm.direction = Vector3(0.0, 0.35, 1.0)
+	ex_pm.spread = 18.0
+	ex_pm.initial_velocity_min = 1.2
+	ex_pm.initial_velocity_max = 2.8
+	ex_pm.gravity = Vector3(0.0, 0.8, 0.0)
+	_exhaust_puffs.process_material = ex_pm
+	var ex_q := QuadMesh.new()
+	ex_q.size = Vector2(0.52, 0.52)
+	var ex_m := StandardMaterial3D.new()
+	ex_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ex_m.albedo_color = Color(0.55, 0.58, 0.62, 0.16)
+	ex_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ex_m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	ex_q.material = ex_m
+	_exhaust_puffs.draw_pass_1 = ex_q
+	add_child(_exhaust_puffs)
+
+func set_rain_mode(raining: bool) -> void:
+	_is_raining_mode = raining
+	_apply_headlights()
 
 func _physics_process(delta: float) -> void:
 	if _horn_cooldown > 0.0:
@@ -139,7 +226,9 @@ func _physics_process(delta: float) -> void:
 	var kb_r := Input.get_action_strength("steer_right")
 	var t_in := maxf(maxf(ctrl_throttle, touch_throttle), kb_t)
 	var b_in := maxf(maxf(ctrl_brake, touch_brake), kb_b)
-	var s_in := clampf(ctrl_steer + touch_steer + (kb_r - kb_l), -1.0, 1.0)
+	var raw_steer := clampf(ctrl_steer + touch_steer + (kb_r - kb_l), -1.0, 1.0)
+	# Smooth symmetric progressive steering curve (fixes twitchy right vs sluggish left feel!)
+	var s_in := signf(raw_steer) * pow(absf(raw_steer), 1.38)
 
 	var max_spd: float = specs["max_speed_kmh"]
 	var rev_spd: float = specs["reverse_speed_kmh"]
@@ -171,21 +260,15 @@ func _physics_process(delta: float) -> void:
 	if GameState.fuel_liters <= 0.05 and t_in > 0.05:
 		applied_engine = 0.0
 
-	# --- REALISTIC AIR-SUSPENSION NOSE-DIVE, THROTTLE SQUAT & ANTI-FLIP CLAMP ---
 	var dive_k: float = float(specs["dive_strength"])
 	if b_in > 0.12 and speed_kmh > 6.0 and gear >= 0:
-		# Nose pitches downward around local +X? Wait: right-hand rule around +X rotates -Z UP (+pitch) and +Z UP?
-		# Rotating around -X sends -Z DOWN (nose dive!). Let's verify in qa_verify.gd!
 		apply_torque(global_transform.basis.x * (-dive_k * b_in * clampf(speed_kmh / 45.0, 0.35, 1.2)))
 	elif t_in > 0.25 and gear == 1 and speed_kmh < max_spd * 0.85:
-		# Slight rear squat (nose rises gently on acceleration!)
 		apply_torque(global_transform.basis.x * (dive_k * 0.42 * t_in))
 
-	# Gentle roll stabilization so bus leans dramatically without ever flipping!
 	if absf(rotation.z) > 0.22:
 		apply_torque(global_transform.basis.z * (-rotation.z * dive_k * 2.4))
 
-	# Cabin camera inertia (head pitches forward under braking, leans on turns!)
 	_cabin_inertia_z = lerpf(_cabin_inertia_z, clampf(-accel_ms2 * 0.018, -0.10, 0.08), clampf(delta * 6.5, 0.0, 1.0))
 	_cabin_inertia_x = lerpf(_cabin_inertia_x, clampf(s_in * (speed_kmh / 65.0) * 0.06, -0.08, 0.08), clampf(delta * 5.0, 0.0, 1.0))
 
@@ -194,11 +277,20 @@ func _physics_process(delta: float) -> void:
 	if dist_step > 0.005 and dist_step < 15.0:
 		GameState.fuel_liters = maxf(0.0, GameState.fuel_liters - dist_step * float(specs["fuel_rate"]) * (0.7 + t_in * 0.5))
 
+	# Symmetric smooth steer rate (3.6 ramp up, 6.2 self-centering return)
 	var spd_factor := clampf(speed_kmh / 80.0, 0.0, 1.0)
 	var max_steer := lerpf(specs["max_steer_low"], specs["max_steer_high"], spd_factor)
-	steering = lerpf(steering, -s_in * max_steer, clampf(delta * 5.2, 0.0, 1.0))
+	var target_steer := -s_in * max_steer
+	var steer_rate := 3.6 if absf(s_in) > 0.02 else 6.2
+	steering = lerpf(steering, target_steer, clampf(delta * steer_rate, 0.0, 1.0))
 	engine_force = applied_engine
 	brake = applied_brake
+
+	# Tire spray active only while moving in rain!
+	for sp in _tire_sprays:
+		sp.emitting = (_is_raining_mode and speed_kmh > 10.0)
+	if _exhaust_puffs != null:
+		_exhaust_puffs.emitting = (t_in > 0.1 or speed_kmh > 5.0)
 
 	if gear == -1:
 		current_display_gear = -1
@@ -364,12 +456,17 @@ func _apply_headlights() -> void:
 	for n in hnodes:
 		if n is SpotLight3D:
 			n.visible = headlights_on or dip_high
-			n.light_energy = 11.0 if dip_high else 4.2
-			n.spot_range = 75.0 if dip_high else 44.0
+			n.light_energy = 12.0 if dip_high else (6.0 if _is_raining_mode else 4.2)
+			n.spot_range = 80.0 if dip_high else 50.0
 	var hmats: Array = parts.get("headlight_mats", [])
 	for m in hmats:
 		if m is StandardMaterial3D:
-			m.emission_energy_multiplier = 5.5 if dip_high else (2.6 if headlights_on else 0.1)
+			m.emission_energy_multiplier = 6.0 if dip_high else (3.2 if headlights_on else 0.1)
+	for cone in _beam_cones:
+		cone.visible = (headlights_on or dip_high) and (_is_raining_mode or dip_high)
+		var cm := cone.material_override as StandardMaterial3D
+		if cm != null:
+			cm.albedo_color = Color(1.0, 0.94, 0.76, 0.16 if dip_high else 0.085)
 
 func toggle_left_indicator() -> void:
 	ind_left = not ind_left

@@ -7,6 +7,7 @@ const TrafficManager = preload("res://scripts/ai/traffic_manager.gd")
 const PassengerManager = preload("res://scripts/ai/passenger_manager.gd")
 const HudScript = preload("res://scripts/ui/hud.gd")
 const TripSummaryScript = preload("res://scripts/ui/trip_summary.gd")
+const AtmosphereScript = preload("res://scripts/core/atmosphere_manager.gd")
 
 var bus
 var traffic_mgr: Node3D
@@ -14,6 +15,7 @@ var passenger_mgr: Node3D
 var hud: CanvasLayer
 var world_info: Dictionary = {}
 var toll_barrier: Node3D
+var atmosphere
 
 var _refueling: bool = false
 var _fuel_accum_cost: float = 0.0
@@ -27,30 +29,38 @@ func _ready() -> void:
 	world_info = WorldBuilder.build_world(self)
 	toll_barrier = world_info.get("toll_barrier")
 
-	# Spawn player bus cleanly at Lucknow Bus Adda Bay 1 (facing -Z straight toward exit!)
+	# Spawn player bus cleanly at Lucknow Bus Adda Bay 1
 	bus = BusController.new()
 	bus.name = "PlayerBus"
 	bus.position = Vector3(-24.5, 0.25, GameState.ROUTE_START_Z)
 	add_child(bus)
 	bus.setup(GameState.selected_bus)
 
-	# Traffic & Live AI Terminal Buses
+	# 3-Mode HDRI Atmosphere (defaults to Cinematic Rainy Night: "Thandi Raat, Garam Dhaba"!)
+	atmosphere = AtmosphereScript.new()
+	atmosphere.name = "AtmosphereManager"
+	add_child(atmosphere)
+	atmosphere.setup(world_info.get("world_env"), world_info.get("sun"), world_info.get("wet_mats", []))
+	atmosphere.mode_changed.connect(func(_idx: int, _nm: String):
+		if bus != null:
+			bus.set_rain_mode(atmosphere.is_raining() or atmosphere.is_dark())
+	)
+	bus.set_rain_mode(atmosphere.is_raining() or atmosphere.is_dark())
+
 	traffic_mgr = TrafficManager.new()
 	traffic_mgr.name = "TrafficManager"
 	add_child(traffic_mgr)
 	traffic_mgr.setup(bus)
 
-	# Passengers (Lucknow queue, roadside waving, Dhaba break, Jaipur arrival)
 	passenger_mgr = PassengerManager.new()
 	passenger_mgr.name = "PassengerManager"
 	add_child(passenger_mgr)
 	passenger_mgr.setup(bus, world_info)
 
-	# Android Touch HUD + GPS Minimap
 	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
-	hud.setup(bus, traffic_mgr, passenger_mgr)
+	hud.setup(bus, traffic_mgr, passenger_mgr, atmosphere)
 	hud.refuel_requested.connect(func(active: bool): _refueling = active)
 	hud.context_action_pressed.connect(_on_context_action)
 	hud.menu_requested.connect(_go_menu)
@@ -62,8 +72,9 @@ func _physics_process(delta: float) -> void:
 	if bus == null:
 		return
 	var ppos: Vector3 = bus.global_position
+	if atmosphere != null:
+		atmosphere.update_follow_target(ppos)
 
-	# --- 1. NHAI TOLL PLAZA AUTO BOOM BARRIER & FASTAG ---
 	if toll_barrier != null:
 		var near_toll: bool = absf(ppos.z - GameState.ROUTE_TOLL_Z) < 22.0 and ppos.x < 2.0 and ppos.x > -15.0
 		if near_toll and not GameState.toll_paid and ppos.z > GameState.ROUTE_TOLL_Z - 10.0:
@@ -75,7 +86,6 @@ func _physics_process(delta: float) -> void:
 		_barrier_angle = lerpf(_barrier_angle, target_ang, clampf(delta * 4.2, 0.0, 1.0))
 		toll_barrier.rotation.z = _barrier_angle
 
-	# --- 2. INDIAN FUEL PUMP REFUELING ---
 	var pump_pos: Vector3 = world_info["pump"]["bay_pos"]
 	var at_pump: bool = ppos.distance_to(pump_pos) < 12.0 and float(bus.speed_kmh) < 10.0
 	if _refueling and at_pump and GameState.fuel_liters < GameState.max_fuel_liters - 0.1:
@@ -98,14 +108,12 @@ func _physics_process(delta: float) -> void:
 		if GameState.spend_money(pay):
 			GameState.fuel_spent += pay
 
-	# --- 3. CONTEXTUAL PROMPTS & GUIDANCE ---
 	_guide_timer += delta
 	if _guide_timer >= 0.15:
 		_guide_timer = 0.0
 		_update_context_and_guide(ppos, at_pump)
 
 func _update_context_and_guide(ppos: Vector3, at_pump: bool) -> void:
-	# Contextual button priority
 	var dhaba_pos: Vector3 = world_info["dhaba"]["bay_pos"]
 	if at_pump:
 		if GameState.fuel_liters >= GameState.max_fuel_liters - 0.5:
@@ -131,7 +139,6 @@ func _update_context_and_guide(ppos: Vector3, at_pump: bool) -> void:
 		else:
 			hud.set_context_prompt("", "")
 
-	# Top guidance strip
 	if passenger_mgr.get_lucknow_waiting_count() > 0 and ppos.z > 280.0:
 		hud.set_guide_text("Lucknow Bus Adda: DOOR kholo sawari chadhane ke liye (Phir exit se NH-27!)")
 	elif ppos.z > -190.0:
